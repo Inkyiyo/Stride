@@ -11,7 +11,8 @@
 - **模拟路线与平滑拐角**：地图依次点击添加途经点（撤销 / 清空 / 平滑拐角 / 保存），支持 Chaikin 切角曲线自动圆滑折线拐角，实时同屏显示计划路线（蓝）与实际带偏移轨迹（橙）。
 - **速度范围浮动**：支持自定义速度区间（内置步行 / 慢跑 / 快跑 / 骑行 / 驾车预设），运行中在区间内平滑自然变速。
 - **路线小幅度随机偏移**：在基本跟随路线的前提下，沿航向法线方向施加平滑低频随机摆动（可调 0.5–15 m），起终点平滑收拢，贴近真实 GPS 轨迹。
-- **模拟步频（ROOT / LSPosed 模式）**：支持自定义步频范围（80–220 步/分）及随速度自动联动，通过 LSPosed Hook 系统传感器分发注入 `TYPE_STEP_COUNTER` / `TYPE_STEP_DETECTOR`，并隐藏 `isFromMockProvider` / `isMock`。
+- **模拟步频（ROOT / LSPosed 模式）**：支持自定义步频范围（80–220 步/分）及随速度自动联动，通过 LSPosed `New XSharedPreferences` (`xposedminversion=93`) + 主动传感器合成线程，**手机静止平放也能持续派发** `TYPE_STEP_COUNTER`、`TYPE_STEP_DETECTOR` 与跑步波形 `TYPE_ACCELEROMETER` 事件，并隐藏 `isFromMockProvider` / `isMock`。
+- **一键下载系统匹配的 Zygisk Next & LSPosed 模块**：设置页内置环境识别（Android 版本 / API / ABI / KernelSU·Magisk·APatch），自动匹配下载最新的 `Zygisk Next` 与 `LSPosed` 刷入包到 `Download/Stride/`，下载完成后可一键拉起 Root 管理器刷入。
 - **路线与地点库 + GPX 导入导出**：本地 SQLite 持久化路线与收藏地点，主页底部可直接选用路线/地点并快捷修改速度与参数，支持暂停/继续/进度条拖动/单次/循环/往返与标准 GPX 1.1。
 - **后台保活、详细日志与双源在线更新**：模拟期间自动持有前台定位通知 + `PARTIAL_WAKE_LOCK` 唤醒锁，支持 `GPS / NETWORK / FUSED` 三源同步注入与自动自愈重连；应用内检查更新时自动测速选择 GitHub 或 GitLab 最快源，支持可关闭弹窗的后台进度下载并严格按架构匹配安装包。
 
@@ -21,7 +22,10 @@
 
 ## 快速上手
 1. **NOROOT 模式**：首次启动按引导授予位置、通知与后台保活权限（建议同时开启「忽略电池优化」与「允许完全后台行为」），并在「设置 → 开发者选项 → 选择模拟位置信息应用」中选择 `Stride`。
-2. **ROOT / LSPosed 模式**：在 LSPosed 中启用 `Stride`，作用域勾选「系统框架 (`android`)」、「Stride」以及目标应用，重启目标应用后在 Stride 设置页切换为 ROOT 模式并开启模拟步频。
+2. **ROOT / LSPosed 模式（步频模拟）**：
+   - 若设备仅有 KernelSU / Magisk 而未安装 LSPosed，可在 Stride **「设置 → ROOT 步频环境模块下载」** 中直接获取并下载与当前系统自动匹配的 **Zygisk Next** 与 **LSPosed** ZIP 刷入包（保存至 `Download/Stride/`）。
+   - 在 KernelSU / Magisk 的「模块」页先后刷入 Zygisk Next 与 LSPosed 并重启手机。
+   - 打开 LSPosed 管理器启用 `Stride` 模块，作用域勾选 **「系统框架 (`android`)」**、**「Stride」** 以及目标跑步/计步应用，强行停止并重开目标应用即可生效。
 
 ## 开源项目与致谢
 本项目在架构设计、交互风格与底层实现中引用或参考了以下优秀开源项目与 SDK，特此致谢：
@@ -31,7 +35,8 @@
 | [Flutter](https://github.com/flutter/flutter) | 跨平台 Material 3 与毛玻璃 UI 框架 | BSD-3-Clause |
 | [FlClash](https://github.com/chen08209/FlClash) | Material 3 卡片布局、状态概览与底部导航交互风格参考 | GPL-3.0 |
 | [GoGoGo (影梭)](https://github.com/ZCShou/GoGoGo) | Android Mock Location API、BD09↔WGS84 坐标转换、GPX 轨迹与悬浮摇杆思路参考 | GPL-3.0 |
-| [XposedBridge / LSPosed API](https://github.com/LSPosed/LSPosed) | ROOT 模式下隐藏 Mock 标记与步频传感器事件 Hook 接口 | Apache-2.0 / GPL-3.0 |
+| [LSPosed](https://github.com/LSPosed/LSPosed) | ROOT 模式下隐藏 Mock 标记、步频传感器主动合成 Hook 接口及模块在线获取 | GPL-3.0 |
+| [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext) | KernelSU / APatch / Magisk 环境下独立 Zygisk 运行时模块在线获取 | Proprietary / Release |
 | [Google Gson](https://github.com/google/gson) | 轨迹点与 GitHub/GitLab Release JSON 解析 | Apache-2.0 |
 | [Kotlin Coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 模拟循环、异步定位与后台文件/网络任务调度 | Apache-2.0 |
 | [AndroidX](https://developer.android.com/jetpack/androidx) | `core-ktx`、`lifecycle-service`、`FileProvider` 等系统兼容组件 | Apache-2.0 |

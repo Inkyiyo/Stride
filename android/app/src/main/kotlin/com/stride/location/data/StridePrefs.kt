@@ -17,15 +17,20 @@ class StridePrefs(context: Context) {
     private val appPrefs: SharedPreferences =
         context.getSharedPreferences("stride_settings", Context.MODE_PRIVATE)
 
+    var isWorldReadableHookPrefs: Boolean = false
+        private set
+
     /**
      * World-readable SharedPreferences used by LSPosed's New XSharedPreferences (API 93+).
-     * Falls back to MODE_PRIVATE if the device does not have LSPosed's world-readable hook active.
+     * Falls back to MODE_PRIVATE if LSPosed has not activated Stride yet.
      */
     @SuppressLint("WorldReadableFiles")
     private val hookPrefs: SharedPreferences = try {
         @Suppress("DEPRECATION")
         context.getSharedPreferences(StrideXposedHook.HOOK_PREFS_NAME, Context.MODE_WORLD_READABLE)
+            .also { isWorldReadableHookPrefs = true }
     } catch (_: SecurityException) {
+        isWorldReadableHookPrefs = false
         context.getSharedPreferences(StrideXposedHook.HOOK_PREFS_NAME, Context.MODE_PRIVATE)
     }
 

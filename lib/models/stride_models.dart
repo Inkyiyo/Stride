@@ -332,12 +332,113 @@ class RootStatus {
   final bool hasSu;
   final bool rootGranted;
   final bool xposedActive;
+  final bool worldReadablePrefs;
 
   const RootStatus({
     this.hasSu = false,
     this.rootGranted = false,
     this.xposedActive = false,
+    this.worldReadablePrefs = false,
   });
+}
+
+class RootEnvSummary {
+  final String androidRelease;
+  final int sdkInt;
+  final String abi;
+  final String rootManagerPkg;
+  final String rootManagerName;
+
+  const RootEnvSummary({
+    this.androidRelease = '',
+    this.sdkInt = 0,
+    this.abi = 'arm64-v8a',
+    this.rootManagerPkg = '',
+    this.rootManagerName = '未检测到管理器',
+  });
+
+  bool get hasRootManager => rootManagerPkg.isNotEmpty;
+
+  factory RootEnvSummary.fromMap(Map<dynamic, dynamic> m) => RootEnvSummary(
+        androidRelease: m['androidRelease']?.toString() ?? '',
+        sdkInt: (m['sdkInt'] as num?)?.toInt() ?? 0,
+        abi: m['abi']?.toString() ?? 'arm64-v8a',
+        rootManagerPkg: m['rootManagerPkg']?.toString() ?? '',
+        rootManagerName: m['rootManagerName']?.toString() ?? '未检测到管理器',
+      );
+}
+
+class RootModuleRelease {
+  final String id;
+  final String title;
+  final String tagName;
+  final String fileName;
+  final String downloadUrl;
+  final int sizeBytes;
+  final String matchReason;
+  final String releaseNotes;
+
+  const RootModuleRelease({
+    required this.id,
+    required this.title,
+    required this.tagName,
+    required this.fileName,
+    required this.downloadUrl,
+    required this.sizeBytes,
+    required this.matchReason,
+    required this.releaseNotes,
+  });
+
+  factory RootModuleRelease.fromMap(Map<dynamic, dynamic> m) => RootModuleRelease(
+        id: m['id']?.toString() ?? '',
+        title: m['title']?.toString() ?? '',
+        tagName: m['tagName']?.toString() ?? '',
+        fileName: m['fileName']?.toString() ?? '',
+        downloadUrl: m['downloadUrl']?.toString() ?? '',
+        sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
+        matchReason: m['matchReason']?.toString() ?? '',
+        releaseNotes: m['releaseNotes']?.toString() ?? '',
+      );
+}
+
+class ModuleDownloadProgress {
+  final bool isDownloading;
+  final String id;
+  final String title;
+  final String fileName;
+  final int downloadedBytes;
+  final int totalBytes;
+  final int percent;
+
+  const ModuleDownloadProgress({
+    this.isDownloading = false,
+    this.id = '',
+    this.title = '',
+    this.fileName = '',
+    this.downloadedBytes = 0,
+    this.totalBytes = 0,
+    this.percent = 0,
+  });
+
+  ModuleDownloadProgress copyWith({
+    bool? isDownloading,
+    String? id,
+    String? title,
+    String? fileName,
+    int? downloadedBytes,
+    int? totalBytes,
+    int? percent,
+  }) {
+    return ModuleDownloadProgress(
+      isDownloading: isDownloading ?? this.isDownloading,
+      id: id ?? this.id,
+      title: title ?? this.title,
+      fileName: fileName ?? this.fileName,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      totalBytes: totalBytes ?? this.totalBytes,
+      percent: percent ?? this.percent,
+    );
+  }
 }
 
 String formatDistance(double meters) {

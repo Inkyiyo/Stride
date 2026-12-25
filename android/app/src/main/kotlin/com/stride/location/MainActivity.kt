@@ -57,6 +57,7 @@ import android.content.Context
 import android.location.LocationManager
 import android.os.PowerManager
 import com.stride.location.util.GithubUpdater
+import com.stride.location.util.RootModuleDownloader
 import com.stride.location.util.StrideLogger
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
@@ -542,12 +543,15 @@ class MainActivity : FlutterActivity() {
                     val hasSu = RootUtils.hasSuBinary()
                     val rootGranted = if (hasSu) RootUtils.checkRootAccess() else false
                     val xposedActive = RootUtils.isXposedModuleActive()
+                    val worldReadable = StrideApplication.instance.prefs.isWorldReadableHookPrefs
+                    StrideLogger.info("ROOT", "Check: hasSu=$hasSu root=$rootGranted xposed=$xposedActive worldReadable=$worldReadable")
                     withContext(Dispatchers.Main) {
                         result.success(
                             mapOf(
                                 "hasSu" to hasSu,
                                 "rootGranted" to rootGranted,
-                                "xposedActive" to xposedActive
+                                "xposedActive" to xposedActive,
+                                "worldReadablePrefs" to worldReadable
                             )
                         )
                     }
@@ -727,6 +731,60 @@ class MainActivity : FlutterActivity() {
                     StrideApplication.instance.routeStore.deletePlaceById(id)
                     withContext(Dispatchers.Main) { result.success(true) }
                 }
+            }
+            "getRootEnvSummary" -> {
+                result.success(RootModuleDownloader.getEnvironmentSummary(this))
+            }
+            "fetchRootModules" -> {
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val list = RootModuleDownloader.fetchMatchedModules(this@MainActivity)
+                        withContext(Dispatchers.Main) { result.success(list) }
+                    } catch (t: Throwable) {
+                        StrideLogger.error("MODULE", "Fetch root modules failed", t)
+                        withContext(Dispatchers.Main) {
+                            result.error("MODULE_ERR", t.message ?: "获取模块信息失败", null)
+                        }
+                    }
+                }
+            }
+            "downloadRootModule" -> {
+                val moduleId = call.argument<String>("id").orEmpty()
+                val fileName = call.argument<String>("fileName").orEmpty()
+                val url = call.argument<String>("url").orEmpty()
+                if (fileName.isBlank() || url.isBlank()) {
+                    result.error("MODULE_ERR", "模块下载参数无效", null)
+                    return
+                }
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val savedPath = RootModuleDownloader.downloadModuleZip(
+                            this@MainActivity,
+                            fileName,
+                            url
+                        ) { done, total, pct ->
+                            emitEvent(
+                                mapOf(
+                                    "type" to "module_download_progress",
+                                    "id" to moduleId,
+                                    "fileName" to fileName,
+                                    "downloadedBytes" to done,
+                                    "totalBytes" to total,
+                                    "percent" to pct
+                                )
+                            )
+                        }
+                        withContext(Dispatchers.Main) { result.success(savedPath) }
+                    } catch (t: Throwable) {
+                        StrideLogger.error("MODULE", "Download $fileName failed", t)
+                        withContext(Dispatchers.Main) {
+                            result.error("MODULE_ERR", t.message ?: "下载模块失败", null)
+                        }
+                    }
+                }
+            }
+            "openRootManager" -> {
+                result.success(RootModuleDownloader.openRootManager(this))
             }
             else -> result.notImplemented()
         }

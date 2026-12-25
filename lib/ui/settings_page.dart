@@ -9,6 +9,7 @@ class SettingsPage extends StatefulWidget {
   final RootStatus rootStatus;
   final bool batteryWhitelisted;
   final ValueNotifier<UpdateProgress> updateProgress;
+  final ValueNotifier<ModuleDownloadProgress> moduleProgress;
   final ThemeMode themeMode;
   final Color seedColor;
   final ValueChanged<SimConfig> onConfigChanged;
@@ -24,6 +25,7 @@ class SettingsPage extends StatefulWidget {
     required this.rootStatus,
     required this.batteryWhitelisted,
     required this.updateProgress,
+    required this.moduleProgress,
     required this.themeMode,
     required this.seedColor,
     required this.onConfigChanged,
@@ -49,24 +51,201 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _logPreview = '';
   bool _loadingLogs = false;
-  String _versionName = '2.3.0';
+  String _versionName = '2.4.0';
   String _githubRepoUrl = 'https://github.com/Inkyiyo/Stride';
   String _gitlabRepoUrl = 'https://gitlab.com/inkyiyo/stride';
   String _deviceAbi = 'arm64-v8a';
   bool _checkingUpdate = false;
+
+  RootEnvSummary _envSummary = const RootEnvSummary();
+  List<RootModuleRelease> _rootModules = [];
+  bool _loadingModules = false;
+  String? _moduleError;
+  final Map<String, String> _downloadedModulePaths = {};
 
   @override
   void initState() {
     super.initState();
     _loadLogs();
     _loadAppInfo();
+    _loadRootEnv();
+  }
+
+  Future<void> _loadRootEnv() async {
+    try {
+      final env = await StrideBridge.getRootEnvSummary();
+      if (mounted) setState(() => _envSummary = env);
+    } catch (_) {}
+  }
+
+  Future<void> _fetchMatchedRootModules() async {
+    setState(() {
+      _loadingModules = true;
+      _moduleError = null;
+    });
+    try {
+      final list = await StrideBridge.fetchRootModules();
+      if (!mounted) return;
+      setState(() {
+        _rootModules = list;
+        _loadingModules = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingModules = false;
+        _moduleError = e.toString().replaceFirst('PlatformException(MODULE_ERR, ', '').replaceFirst(', null, null)', '');
+      });
+    }
+  }
+
+  void _showModuleDownloadProgressDialog() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => ValueListenableBuilder<ModuleDownloadProgress>(
+        valueListenable: widget.moduleProgress,
+        builder: (ctx, prog, _) {
+          final cs = Theme.of(ctx).colorScheme;
+          final doneMb = (prog.downloadedBytes / 1024 / 1024).toStringAsFixed(2);
+          final totalMb = prog.totalBytes > 0
+              ? (prog.totalBytes / 1024 / 1024).toStringAsFixed(2)
+              : '--';
+          return AlertDialog(
+            icon: Icon(
+              prog.percent >= 100 ? Icons.check_circle_rounded : Icons.downloading_rounded,
+              color: prog.percent >= 100 ? Colors.green : cs.primary,
+              size: 32,
+            ),
+            title: Text(prog.percent >= 100 ? '${prog.title} 下载完成' : '正在下载 ${prog.title}'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '文件：${prog.fileName}\n目录：Download/Stride/',
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.45),
+                ),
+                const SizedBox(height: 14),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    minHeight: 8,
+                    value: prog.percent > 0 ? prog.percent / 100.0 : null,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '$doneMb MB / $totalMb MB',
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                    ),
+                    Text(
+                      '${prog.percent}%',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '可关闭此弹窗，下载将在后台继续并在完成后提示刷入。',
+                  style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+            actions: [
+              FilledButton.tonal(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('关闭弹窗'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _downloadRootModule(RootModuleRelease mod) async {
+    if (widget.moduleProgress.value.isDownloading) {
+      _showModuleDownloadProgressDialog();
+      return;
+    }
+    widget.moduleProgress.value = ModuleDownloadProgress(
+      isDownloading: true,
+      id: mod.id,
+      title: mod.title,
+      fileName: mod.fileName,
+      downloadedBytes: 0,
+      totalBytes: mod.sizeBytes,
+      percent: 0,
+    );
+    if (mounted) _showModuleDownloadProgressDialog();
+    try {
+      final savedPath = await StrideBridge.downloadRootModule(
+        id: mod.id,
+        fileName: mod.fileName,
+        url: mod.downloadUrl,
+      );
+      if (!mounted) return;
+      setState(() => _downloadedModulePaths[mod.id] = savedPath);
+      widget.moduleProgress.value = widget.moduleProgress.value.copyWith(
+        isDownloading: false,
+        percent: 100,
+      );
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.check_circle_rounded, color: Colors.green, size: 34),
+          title: Text('${mod.title} 已下载'),
+          content: Text(
+            '刷入包已保存到系统公共下载目录：\n$savedPath\n\n'
+            '刷入步骤：\n'
+            '1. 打开 ${_envSummary.hasRootManager ? _envSummary.rootManagerName : 'KernelSU / Magisk'} →「模块」→「安装」\n'
+            '2. 在「Download/Stride」目录中选择该 ZIP 文件刷入\n'
+            '3. 先后刷入 Zygisk Next 与 LSPosed 后重启手机\n'
+            '4. 在 LSPosed 中启用 Stride，勾选「系统框架」「Stride」与目标应用',
+            style: const TextStyle(fontSize: 13, height: 1.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('稍后'),
+            ),
+            if (_envSummary.hasRootManager)
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  StrideBridge.openRootManager();
+                },
+                icon: const Icon(Icons.launch_rounded, size: 17),
+                label: Text('打开 ${_envSummary.rootManagerName}'),
+              ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('下载 ${mod.title} 失败：$e')),
+        );
+      }
+    } finally {
+      widget.moduleProgress.value =
+          widget.moduleProgress.value.copyWith(isDownloading: false);
+    }
   }
 
   Future<void> _loadAppInfo() async {
     final info = await StrideBridge.getAppInfo();
     if (!mounted) return;
     setState(() {
-      _versionName = info['versionName'] ?? '2.3.0';
+      _versionName = info['versionName'] ?? '2.4.0';
       _githubRepoUrl = info['repoUrl'] ?? 'https://github.com/Inkyiyo/Stride';
       _gitlabRepoUrl = info['gitlabRepoUrl'] ?? 'https://gitlab.com/inkyiyo/stride';
       _deviceAbi = info['abi'] ?? 'arm64-v8a';
@@ -361,7 +540,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: _StatusTile(
                   icon: Icons.extension_rounded,
                   label: 'LSPosed 模块',
-                  value: widget.rootStatus.xposedActive ? '已激活' : '未激活',
+                  value: widget.rootStatus.xposedActive
+                      ? (widget.rootStatus.worldReadablePrefs ? '已激活 · 跨进程就绪' : '已激活')
+                      : '未激活',
                   highlight: widget.rootStatus.xposedActive,
                 ),
               ),
@@ -439,7 +620,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 value: RunModeType.root,
                 groupValue: widget.config.runMode,
                 title: const Text('ROOT / LSPosed 模式', style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('支持隐藏 Mock 标记并向目标 App 注入模拟步频', style: TextStyle(fontSize: 12)),
+                subtitle: const Text('支持隐藏 Mock 标记并向目标 App 注入模拟步频（静止可合成步数）', style: TextStyle(fontSize: 12)),
                 onChanged: (_) => _handleSelectRootMode(),
               ),
               Padding(
@@ -457,6 +638,269 @@ class _SettingsPageState extends State<SettingsPage> {
                       icon: const Icon(Icons.developer_mode_rounded, size: 18),
                       label: const Text('开发者选项'),
                     ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Root Module Auto-Matched Downloader Card (Zygisk Next + LSPosed)
+          _GroupCard(
+            title: 'ROOT 步频环境模块下载（Zygisk Next / LSPosed）',
+            children: [
+              // Auto-detected device environment summary strip
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.memory_rounded, size: 18, color: cs.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _envSummary.androidRelease.isNotEmpty
+                            ? '当前系统：Android ${_envSummary.androidRelease} (API ${_envSummary.sdkInt}) · ${_envSummary.abi} · ${_envSummary.rootManagerName}'
+                            : '正在识别设备系统版本、架构与 Root 管理器...',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                child: Text(
+                  '模拟步频依赖 LSPosed 注入传感器事件。下方会自动按当前 Android 版本与架构匹配最新的 Zygisk Next 与 LSPosed 刷入包，下载至 Download/Stride/ 后在管理器内刷入重启即可。',
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.45),
+                ),
+              ),
+
+              if (_moduleError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: cs.errorContainer.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.error_outline_rounded, size: 18, color: cs.error),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _moduleError!,
+                            style: TextStyle(fontSize: 12, color: cs.onErrorContainer),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // Active background module download banner
+              ValueListenableBuilder<ModuleDownloadProgress>(
+                valueListenable: widget.moduleProgress,
+                builder: (_, prog, __) {
+                  if (!prog.isDownloading) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: _showModuleDownloadProgressDialog,
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.downloading_rounded, size: 18, color: cs.primary),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '正在下载 ${prog.title} (${prog.percent}%) · 点击查看',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: cs.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: prog.percent > 0 ? prog.percent / 100.0 : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+              if (_rootModules.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                  child: Column(
+                    children: _rootModules.map((mod) {
+                      final savedPath = _downloadedModulePaths[mod.id];
+                      final sizeMb = mod.sizeBytes > 0
+                          ? '${(mod.sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB'
+                          : '';
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: cs.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: (mod.id == 'zygisk_next'
+                                            ? const Color(0xFF0D9488)
+                                            : const Color(0xFF7C3AED))
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    mod.id == 'zygisk_next'
+                                        ? Icons.layers_rounded
+                                        : Icons.extension_rounded,
+                                    size: 18,
+                                    color: mod.id == 'zygisk_next'
+                                        ? const Color(0xFF0D9488)
+                                        : const Color(0xFF7C3AED),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Text(
+                                            mod.title,
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          _MiniBadge(text: mod.tagName, color: cs.primary),
+                                          if (sizeMb.isNotEmpty) ...[
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              sizeMb,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        mod.fileName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                FilledButton.tonalIcon(
+                                  onPressed: () => _downloadRootModule(mod),
+                                  icon: Icon(
+                                    savedPath != null
+                                        ? Icons.check_circle_rounded
+                                        : Icons.download_rounded,
+                                    size: 16,
+                                    color: savedPath != null ? Colors.green : null,
+                                  ),
+                                  label: Text(savedPath != null ? '已下载' : '下载'),
+                                  style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              savedPath != null ? '已保存至：$savedPath' : mod.matchReason,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: savedPath != null ? Colors.green.shade700 : cs.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _loadingModules ? null : _fetchMatchedRootModules,
+                      icon: _loadingModules
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.auto_fix_high_rounded, size: 18),
+                      label: Text(
+                        _loadingModules
+                            ? '正在获取系统匹配版本...'
+                            : (_rootModules.isEmpty ? '获取匹配模块版本' : '重新检查最新版本'),
+                      ),
+                    ),
+                    if (_envSummary.hasRootManager)
+                      OutlinedButton.icon(
+                        onPressed: () => StrideBridge.openRootManager(),
+                        icon: const Icon(Icons.launch_rounded, size: 17),
+                        label: Text('打开 ${_envSummary.rootManagerName}'),
+                      ),
                   ],
                 ),
               ),

@@ -180,6 +180,7 @@ class StrideBridge {
       hasSu: (res?['hasSu'] as bool?) ?? false,
       rootGranted: (res?['rootGranted'] as bool?) ?? false,
       xposedActive: (res?['xposedActive'] as bool?) ?? false,
+      worldReadablePrefs: (res?['worldReadablePrefs'] as bool?) ?? false,
     );
   }
 
@@ -208,7 +209,7 @@ class StrideBridge {
   static Future<Map<String, String>> getAppInfo() async {
     final res = await _method.invokeMethod<Map<dynamic, dynamic>>('getAppInfo');
     return {
-      'versionName': res?['versionName']?.toString() ?? '2.3.0',
+      'versionName': res?['versionName']?.toString() ?? '2.4.0',
       'repoUrl': res?['repoUrl']?.toString() ?? 'https://github.com/Inkyiyo/Stride',
       'gitlabRepoUrl': res?['gitlabRepoUrl']?.toString() ?? 'https://gitlab.com/inkyiyo/stride',
       'abi': res?['abi']?.toString() ?? 'arm64-v8a',
@@ -275,4 +276,32 @@ class StrideBridge {
 
   static Future<void> deletePlace(int id) =>
       _method.invokeMethod('deletePlace', {'id': id});
+
+  static Future<RootEnvSummary> getRootEnvSummary() async {
+    final res = await _method.invokeMethod<Map<dynamic, dynamic>>('getRootEnvSummary');
+    return res != null ? RootEnvSummary.fromMap(res) : const RootEnvSummary();
+  }
+
+  static Future<List<RootModuleRelease>> fetchRootModules() async {
+    final res = await _method.invokeMethod<List<dynamic>>('fetchRootModules');
+    if (res == null) return [];
+    return res.map((e) => RootModuleRelease.fromMap(e as Map)).toList();
+  }
+
+  static Future<String> downloadRootModule({
+    required String id,
+    required String fileName,
+    required String url,
+  }) async {
+    final res = await _method.invokeMethod<String>('downloadRootModule', {
+      'id': id,
+      'fileName': fileName,
+      'url': url,
+    });
+    return res ?? 'Download/Stride/$fileName';
+  }
+
+  static Future<bool> openRootManager() async {
+    return (await _method.invokeMethod<bool>('openRootManager')) ?? false;
+  }
 }

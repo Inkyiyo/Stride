@@ -96,6 +96,8 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   bool _batteryWhitelisted = false;
   final ValueNotifier<UpdateProgress> _updateProgress =
       ValueNotifier<UpdateProgress>(const UpdateProgress());
+  final ValueNotifier<ModuleDownloadProgress> _moduleProgress =
+      ValueNotifier<ModuleDownloadProgress>(const ModuleDownloadProgress());
 
   GeoPoint _singlePoint = const GeoPoint(39.90923, 116.397428);
   GeoPoint _singleWgsPoint = const GeoPoint(39.9030, 116.3845);
@@ -127,6 +129,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   void dispose() {
     _eventSub?.cancel();
     _updateProgress.dispose();
+    _moduleProgress.dispose();
     super.dispose();
   }
 
@@ -191,6 +194,20 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
         isDownloading: pct < 100,
         downloadedBytes: done,
         totalBytes: total > 0 ? total : _updateProgress.value.totalBytes,
+        percent: pct,
+      );
+    } else if (type == 'module_download_progress') {
+      final id = event['id']?.toString() ?? _moduleProgress.value.id;
+      final fileName = event['fileName']?.toString() ?? _moduleProgress.value.fileName;
+      final done = (event['downloadedBytes'] as num?)?.toInt() ?? 0;
+      final total = (event['totalBytes'] as num?)?.toInt() ?? 0;
+      final pct = (event['percent'] as num?)?.toInt() ?? 0;
+      _moduleProgress.value = _moduleProgress.value.copyWith(
+        isDownloading: pct < 100,
+        id: id,
+        fileName: fileName,
+        downloadedBytes: done,
+        totalBytes: total > 0 ? total : _moduleProgress.value.totalBytes,
         percent: pct,
       );
     }
@@ -506,6 +523,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
             rootStatus: _rootStatus,
             batteryWhitelisted: _batteryWhitelisted,
             updateProgress: _updateProgress,
+            moduleProgress: _moduleProgress,
             themeMode: widget.themeMode,
             seedColor: widget.seedColor,
             onConfigChanged: _onConfigChanged,
