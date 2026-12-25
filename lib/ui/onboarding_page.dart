@@ -111,16 +111,19 @@ class _OnboardingPageState extends State<OnboardingPage> with WidgetsBindingObse
                     _GuideStepCard(
                       step: '2',
                       icon: Icons.bolt_rounded,
-                      title: '后台保活权限（强烈推荐）',
-                      description: '将 Stride 加入系统电池优化白名单，防止锁屏或切换其他 App 时模拟轨迹被系统中断。',
+                      title: '后台保活权限（强烈推荐两项同开）',
+                      description: '① 忽略电池优化（防止系统休眠）；\n② 应用详情 → 耗电管理 → 开启「允许完全后台行为」（防止 ColorOS/一加/小米等系统切后台冻结定位）。',
                       completed: _batteryWhitelisted,
-                      completedText: '已开启保护',
-                      actionLabel: _batteryWhitelisted ? '已开启' : '开启保活',
+                      completedText: '白名单已开启',
+                      actionLabel: _batteryWhitelisted ? '白名单已开' : '忽略电池优化',
                       onAction: () async {
                         await StrideBridge.requestIgnoreBatteryOptimizations();
                         await Future.delayed(const Duration(milliseconds: 600));
                         await _refreshStatus();
                       },
+                      secondaryActionLabel: '允许完全后台行为',
+                      secondaryIcon: Icons.settings_applications_rounded,
+                      onSecondaryAction: () => StrideBridge.openAppDetails(),
                     ),
                     const SizedBox(height: 12),
                     _GuideStepCard(
@@ -169,6 +172,9 @@ class _GuideStepCard extends StatelessWidget {
   final String completedText;
   final String actionLabel;
   final VoidCallback onAction;
+  final String? secondaryActionLabel;
+  final IconData? secondaryIcon;
+  final VoidCallback? onSecondaryAction;
 
   const _GuideStepCard({
     required this.step,
@@ -179,6 +185,9 @@ class _GuideStepCard extends StatelessWidget {
     required this.completedText,
     required this.actionLabel,
     required this.onAction,
+    this.secondaryActionLabel,
+    this.secondaryIcon,
+    this.onSecondaryAction,
   });
 
   @override
@@ -249,10 +258,23 @@ class _GuideStepCard extends StatelessWidget {
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerRight,
-            child: FilledButton.tonalIcon(
-              onPressed: onAction,
-              icon: Icon(icon, size: 16),
-              label: Text(actionLabel, style: const TextStyle(fontSize: 12.5)),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.end,
+              children: [
+                if (secondaryActionLabel != null && onSecondaryAction != null)
+                  OutlinedButton.icon(
+                    onPressed: onSecondaryAction,
+                    icon: Icon(secondaryIcon ?? Icons.settings_rounded, size: 16),
+                    label: Text(secondaryActionLabel!, style: const TextStyle(fontSize: 12.5)),
+                  ),
+                FilledButton.tonalIcon(
+                  onPressed: onAction,
+                  icon: Icon(icon, size: 16),
+                  label: Text(actionLabel, style: const TextStyle(fontSize: 12.5)),
+                ),
+              ],
             ),
           ),
         ],

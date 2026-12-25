@@ -67,7 +67,7 @@ class RoutesPage extends StatelessWidget {
               ),
             )
           : ListView.separated(
-              padding: EdgeInsets.fromLTRB(14, 10, 14, MediaQuery.of(context).padding.bottom + 96),
+              padding: EdgeInsets.fromLTRB(14, 10, 14, MediaQuery.of(context).padding.bottom + 16),
               itemCount: routes.length,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
               itemBuilder: (ctx, i) {

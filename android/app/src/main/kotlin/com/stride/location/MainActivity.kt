@@ -688,6 +688,17 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
             }
+            "openAppDetails" -> {
+                val ok = runCatching {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                    StrideLogger.info("KEEPALIVE", "Opened system app details for background battery settings")
+                    true
+                }.getOrDefault(false)
+                result.success(ok)
+            }
             else -> result.notImplemented()
         }
     }

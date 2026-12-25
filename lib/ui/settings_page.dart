@@ -124,41 +124,71 @@ class _SettingsPageState extends State<SettingsPage> {
       final sizeBytes = (info['assetSizeBytes'] as num?)?.toInt() ?? 0;
       final sizeMb = sizeBytes > 0 ? '${(sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB' : '';
 
-      if (!hasUpdate) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('当前已是最新版本 (v$_versionName，GitHub 最新 $latestTag)')),
-        );
-        return;
-      }
-
+      final cs = Theme.of(context).colorScheme;
       final startDownload = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('发现新版本 $latestTag'),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('匹配当前设备 ($_deviceAbi)：$assetName ${sizeMb.isNotEmpty ? '($sizeMb)' : ''}'),
-                const SizedBox(height: 10),
-                if (releaseNotes.isNotEmpty)
-                  Text(releaseNotes, style: const TextStyle(fontSize: 12.5, height: 1.5)),
-              ],
+          icon: Icon(
+            hasUpdate ? Icons.new_releases_rounded : Icons.verified_rounded,
+            color: hasUpdate ? cs.primary : Colors.green,
+            size: 32,
+          ),
+          title: Text(hasUpdate ? '发现新版本 $latestTag' : '已是最新版本 ($latestTag)'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    hasUpdate
+                        ? '当前 v$_versionName → 最新 $latestTag\n匹配架构 ($_deviceAbi)：${assetName.isNotEmpty ? assetName : '未找到对应架构包'} ${sizeMb.isNotEmpty ? '($sizeMb)' : ''}'
+                        : '当前版本 v$_versionName 已是最新（设备架构 $_deviceAbi）',
+                    style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '更新公告',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: cs.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      releaseNotes.isNotEmpty ? releaseNotes : '暂无更新公告',
+                      style: const TextStyle(fontSize: 12.5, height: 1.55),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('稍后')),
-            FilledButton.icon(
-              onPressed: downloadUrl.isNotEmpty ? () => Navigator.pop(ctx, true) : null,
-              icon: const Icon(Icons.download_rounded, size: 18),
-              label: const Text('立即下载更新'),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(hasUpdate ? '稍后' : '关闭'),
             ),
+            if (hasUpdate)
+              FilledButton.icon(
+                onPressed: downloadUrl.isNotEmpty ? () => Navigator.pop(ctx, true) : null,
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('立即下载更新'),
+              ),
           ],
         ),
       );
 
-      if (startDownload == true && downloadUrl.isNotEmpty) {
+      if (hasUpdate && startDownload == true && downloadUrl.isNotEmpty) {
         setState(() => _downloadingUpdate = true);
         try {
           await StrideBridge.downloadAndInstallUpdate(downloadUrl);
@@ -184,7 +214,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bottomClearance = MediaQuery.of(context).padding.bottom + 96.0;
+    final bottomClearance = MediaQuery.of(context).padding.bottom + 16.0;
 
     return Scaffold(
       appBar: AppBar(
@@ -270,13 +300,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         widget.onRefreshBattery();
                       },
                       icon: const Icon(Icons.bolt_rounded, size: 18),
-                      label: Text(widget.batteryWhitelisted ? '重新检查白名单' : '一键开启后台保活'),
+                      label: Text(widget.batteryWhitelisted ? '白名单已开' : '忽略电池优化'),
                     ),
                     const SizedBox(width: 10),
                     OutlinedButton.icon(
-                      onPressed: widget.onRefreshBattery,
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      label: const Text('刷新状态'),
+                      onPressed: () => StrideBridge.openAppDetails(),
+                      icon: const Icon(Icons.settings_applications_rounded, size: 18),
+                      label: const Text('完全后台行为'),
                     ),
                   ],
                 ),

@@ -352,88 +352,121 @@ class MockLocationService : LifecycleService() {
         )
     }
 
-    private fun setupTestProvidersIfNeeded(): String? {
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        return try {
-            for (provider in providers) {
-                try {
-                    locationManager.removeTestProvider(provider)
-                } catch (_: Throwable) {}
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    locationManager.addTestProvider(
-                        provider,
-                        false,
-                        false,
-                        false,
-                        false,
-                        true,
-                        true,
-                        true,
-                        ProviderProperties.POWER_USAGE_LOW,
-                        ProviderProperties.ACCURACY_FINE
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    locationManager.addTestProvider(
-                        provider,
-                        false,
-                        false,
-                        false,
-                        false,
-                        true,
-                        true,
-                        true,
-                        Criteria.POWER_LOW,
-                        Criteria.ACCURACY_FINE
-                    )
-                }
-                locationManager.setTestProviderEnabled(provider, true)
-            }
-            providersAdded = true
-            null
-        } catch (se: SecurityException) {
-            "请在系统「开发者选项 -> 选择模拟位置信息应用」中将 Stride 设为模拟位置应用"
-        } catch (t: Throwable) {
-            "初始化模拟定位失败: ${t.message}"
+    private fun targetProviders(): List<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.FUSED_PROVIDER
+            )
+        } else {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         }
+    }
+
+    private fun registerSingleProvider(provider: String) {
+        try {
+            locationManager.removeTestProvider(provider)
+        } catch (_: Throwable) {}
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            locationManager.addTestProvider(
+                provider,
+                false,
+                false,
+                false,
+                false,
+                true,
+                true,
+                true,
+                ProviderProperties.POWER_USAGE_LOW,
+                ProviderProperties.ACCURACY_FINE
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            locationManager.addTestProvider(
+                provider,
+                false,
+                false,
+                false,
+                false,
+                true,
+                true,
+                true,
+                Criteria.POWER_LOW,
+                Criteria.ACCURACY_FINE
+            )
+        }
+        locationManager.setTestProviderEnabled(provider, true)
+    }
+
+    private fun setupTestProvidersIfNeeded(): String? {
+        val activeList = mutableListOf<String>()
+        var securityErr: SecurityException? = null
+        for (provider in targetProviders()) {
+            try {
+                registerSingleProvider(provider)
+                activeList.add(provider)
+            } catch (se: SecurityException) {
+                securityErr = se
+            } catch (t: Throwable) {
+                StrideLogger.warn("MOCK", "Failed to add test provider '$provider': ${t.message}")
+            }
+        }
+        if (activeList.isEmpty()) {
+            return if (securityErr != null) {
+                "请在系统「开发者选项 -> 选择模拟位置信息应用」中将 Stride 设为模拟位置应用"
+            } else {
+                "初始化模拟定位失败：未能注册任何 TestProvider"
+            }
+        }
+        providersAdded = true
+        StrideLogger.info("MOCK", "Registered test providers: ${activeList.joinToString(", ")}")
+        return null
     }
 
     private fun injectLocation(wgsLat: Double, wgsLng: Double, speed: Float, bearing: Float) {
         if (!providersAdded) return
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         val nowMs = System.currentTimeMillis()
         val elapsedNanos = SystemClock.elapsedRealtimeNanos()
 
-        for (provider in providers) {
-            try {
-                val loc = Location(provider).apply {
-                    latitude = wgsLat
-                    longitude = wgsLng
-                    altitude = activeConfig.altitudeMeters + (random.nextDouble() - 0.5) * 0.6
-                    this.speed = speed
-                    this.bearing = bearing
-                    accuracy = activeConfig.accuracyMeters + random.nextFloat() * 1.2f
-                    time = nowMs
-                    elapsedRealtimeNanos = elapsedNanos
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        verticalAccuracyMeters = 3.0f
-                        speedAccuracyMetersPerSecond = 0.2f
-                        bearingAccuracyDegrees = 5.0f
-                    }
-                    extras = Bundle().apply {
-                        putInt("satellites", 11)
-                    }
+        for (provider in targetProviders()) {
+            val loc = Location(provider).apply {
+                latitude = wgsLat
+                longitude = wgsLng
+                altitude = activeConfig.altitudeMeters + (random.nextDouble() - 0.5) * 0.6
+                this.speed = speed
+                this.bearing = bearing
+                accuracy = activeConfig.accuracyMeters + random.nextFloat() * 1.2f
+                time = nowMs
+                elapsedRealtimeNanos = elapsedNanos
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    verticalAccuracyMeters = 3.0f
+                    speedAccuracyMetersPerSecond = 0.2f
+                    bearingAccuracyDegrees = 5.0f
                 }
+                extras = Bundle().apply {
+                    putInt("satellites", 11)
+                }
+            }
+            try {
                 locationManager.setTestProviderLocation(provider, loc)
+            } catch (iae: IllegalArgumentException) {
+                // System / OEM ROM may reset test providers when switching to background; auto-recover immediately
+                StrideLogger.warn("MOCK", "Provider '$provider' dropped by system, re-registering: ${iae.message}")
+                runCatching {
+                    registerSingleProvider(provider)
+                    locationManager.setTestProviderLocation(provider, loc)
+                }
+            } catch (se: SecurityException) {
+                StrideLogger.error("MOCK", "Mock permission revoked for '$provider'", se)
             } catch (_: Throwable) {}
         }
     }
 
     private fun teardownTestProviders() {
         if (!providersAdded) return
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        for (provider in providers) {
+        for (provider in targetProviders()) {
             try {
                 locationManager.setTestProviderEnabled(provider, false)
                 locationManager.removeTestProvider(provider)

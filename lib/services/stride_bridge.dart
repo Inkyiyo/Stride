@@ -246,4 +246,8 @@ class StrideBridge {
   static Future<Map<dynamic, dynamic>?> getLastLocation() async {
     return await _method.invokeMethod<Map<dynamic, dynamic>>('getLastLocation');
   }
+
+  static Future<bool> openAppDetails() async {
+    return (await _method.invokeMethod<bool>('openAppDetails')) ?? false;
+  }
 }

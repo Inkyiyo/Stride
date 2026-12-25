@@ -200,8 +200,8 @@ class _MapPageState extends State<MapPage> {
     final cs = Theme.of(context).colorScheme;
     final snap = widget.snapshot;
     final isRoute = widget.currentMode == SimMode.route;
-    // Sit snugly ~10dp above the floating frosted bottom navigation bar
-    final bottomNavClearance = MediaQuery.of(context).padding.bottom + 64.0;
+    // Scaffold(extendBody: true) already includes bottomNavigationBar height in padding.bottom
+    final bottomNavClearance = MediaQuery.of(context).padding.bottom + 10.0;
 
     return SizedBox.expand(
       child: Stack(
