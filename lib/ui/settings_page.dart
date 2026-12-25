@@ -8,7 +8,7 @@ class SettingsPage extends StatefulWidget {
   final SimSnapshot snapshot;
   final RootStatus rootStatus;
   final bool batteryWhitelisted;
-  final int updateProgressPercent;
+  final ValueNotifier<UpdateProgress> updateProgress;
   final ThemeMode themeMode;
   final Color seedColor;
   final ValueChanged<SimConfig> onConfigChanged;
@@ -23,7 +23,7 @@ class SettingsPage extends StatefulWidget {
     required this.snapshot,
     required this.rootStatus,
     required this.batteryWhitelisted,
-    required this.updateProgressPercent,
+    required this.updateProgress,
     required this.themeMode,
     required this.seedColor,
     required this.onConfigChanged,
@@ -49,11 +49,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _logPreview = '';
   bool _loadingLogs = false;
-  String _versionName = '2.1.0';
-  String _repoUrl = 'https://github.com/Inkyiyo/Stride';
+  String _versionName = '2.3.0';
+  String _githubRepoUrl = 'https://github.com/Inkyiyo/Stride';
+  String _gitlabRepoUrl = 'https://gitlab.com/inkyiyo/stride';
   String _deviceAbi = 'arm64-v8a';
   bool _checkingUpdate = false;
-  bool _downloadingUpdate = false;
 
   @override
   void initState() {
@@ -66,8 +66,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final info = await StrideBridge.getAppInfo();
     if (!mounted) return;
     setState(() {
-      _versionName = info['versionName'] ?? '2.1.0';
-      _repoUrl = info['repoUrl'] ?? 'https://github.com/Inkyiyo/Stride';
+      _versionName = info['versionName'] ?? '2.3.0';
+      _githubRepoUrl = info['repoUrl'] ?? 'https://github.com/Inkyiyo/Stride';
+      _gitlabRepoUrl = info['gitlabRepoUrl'] ?? 'https://gitlab.com/inkyiyo/stride';
       _deviceAbi = info['abi'] ?? 'arm64-v8a';
     });
   }
@@ -109,7 +110,80 @@ class _SettingsPageState extends State<SettingsPage> {
     widget.onConfigChanged(widget.config.copyWith(runMode: RunModeType.root));
   }
 
-  Future<void> _checkGithubUpdate() async {
+  void _showDownloadProgressDialog() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => ValueListenableBuilder<UpdateProgress>(
+        valueListenable: widget.updateProgress,
+        builder: (ctx, prog, _) {
+          final cs = Theme.of(ctx).colorScheme;
+          final doneMb = (prog.downloadedBytes / 1024 / 1024).toStringAsFixed(1);
+          final totalMb = prog.totalBytes > 0
+              ? (prog.totalBytes / 1024 / 1024).toStringAsFixed(1)
+              : '--';
+          return AlertDialog(
+            icon: Icon(
+              prog.percent >= 100 ? Icons.check_circle_rounded : Icons.downloading_rounded,
+              color: prog.percent >= 100 ? Colors.green : cs.primary,
+              size: 32,
+            ),
+            title: Text(prog.percent >= 100 ? '下载完成，正在调起安装' : '正在应用内下载更新'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (prog.source.isNotEmpty || prog.assetName.isNotEmpty)
+                  Text(
+                    '来源：${prog.source} 源\n文件：${prog.assetName}',
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.45),
+                  ),
+                const SizedBox(height: 14),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    minHeight: 8,
+                    value: prog.percent > 0 ? prog.percent / 100.0 : null,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '$doneMb MB / $totalMb MB',
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                    ),
+                    Text(
+                      '${prog.percent}%',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '可关闭此弹窗，下载将在后台继续并在完成后自动调起安装。',
+                  style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+            actions: [
+              FilledButton.tonal(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('关闭弹窗'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _checkUpdate() async {
     setState(() => _checkingUpdate = true);
     try {
       final info = await StrideBridge.checkGithubUpdate();
@@ -121,6 +195,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final releaseNotes = info['releaseNotes']?.toString() ?? '';
       final assetName = info['assetName']?.toString() ?? '';
       final downloadUrl = info['downloadUrl']?.toString() ?? '';
+      final source = info['source']?.toString() ?? 'GitHub';
       final sizeBytes = (info['assetSizeBytes'] as num?)?.toInt() ?? 0;
       final sizeMb = sizeBytes > 0 ? '${(sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB' : '';
 
@@ -141,6 +216,29 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.bolt_rounded, size: 14, color: cs.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          '已自动选择最快节点：$source 源',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: cs.onPrimaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Text(
                     hasUpdate
                         ? '当前 v$_versionName → 最新 $latestTag\n匹配架构 ($_deviceAbi)：${assetName.isNotEmpty ? assetName : '未找到对应架构包'} ${sizeMb.isNotEmpty ? '($sizeMb)' : ''}'
@@ -182,14 +280,22 @@ class _SettingsPageState extends State<SettingsPage> {
               FilledButton.icon(
                 onPressed: downloadUrl.isNotEmpty ? () => Navigator.pop(ctx, true) : null,
                 icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('立即下载更新'),
+                label: const Text('应用内下载更新'),
               ),
           ],
         ),
       );
 
       if (hasUpdate && startDownload == true && downloadUrl.isNotEmpty) {
-        setState(() => _downloadingUpdate = true);
+        widget.updateProgress.value = UpdateProgress(
+          isDownloading: true,
+          downloadedBytes: 0,
+          totalBytes: sizeBytes,
+          percent: 0,
+          source: source,
+          assetName: assetName,
+        );
+        if (mounted) _showDownloadProgressDialog();
         try {
           await StrideBridge.downloadAndInstallUpdate(downloadUrl);
         } catch (e) {
@@ -199,7 +305,8 @@ class _SettingsPageState extends State<SettingsPage> {
             );
           }
         } finally {
-          if (mounted) setState(() => _downloadingUpdate = false);
+          widget.updateProgress.value =
+              widget.updateProgress.value.copyWith(isDownloading: false);
         }
       }
     } catch (e) {
@@ -285,7 +392,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                 ),
                 subtitle: const Text(
-                  '模拟运行时自动持有前台定位通知 + CPU 唤醒锁 (Partial WakeLock)，加入白名单可防止锁屏或切后台后轨迹中断。',
+                  '模拟运行时自动持有前台定位通知 + CPU 唤醒锁 (Partial WakeLock)，建议同时开启「忽略电池优化」和「完全后台行为」。',
                   style: TextStyle(fontSize: 12),
                 ),
               ),
@@ -357,79 +464,179 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 12),
 
-          // GitHub Repository & In-App Updater Card
+          // Redesigned Modern About & Dual-Mirror (GitHub + GitLab) Updater Card
           _GroupCard(
-            title: '关于与 GitHub 在线更新',
+            title: '关于项目与双源在线更新',
             children: [
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: cs.primaryContainer,
-                  child: Icon(Icons.code_rounded, color: cs.onPrimaryContainer, size: 20),
-                ),
-                title: Text('Stride v$_versionName ($_deviceAbi)',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                subtitle: Text(_repoUrl, style: TextStyle(fontSize: 12, color: cs.primary)),
-                trailing: IconButton(
-                  tooltip: '复制仓库地址',
-                  icon: const Icon(Icons.copy_rounded, size: 18),
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: _repoUrl));
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('已复制 GitHub 项目地址')),
-                    );
-                  },
-                ),
-                onTap: () => StrideBridge.openUrl(_repoUrl),
-              ),
-              if (_downloadingUpdate)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      LinearProgressIndicator(
-                        value: widget.updateProgressPercent > 0
-                            ? widget.updateProgressPercent / 100.0
-                            : null,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '正在从 GitHub 下载安装包... ${widget.updateProgressPercent}%',
-                        style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
-                      ),
+              // App Identity Banner
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      cs.primaryContainer.withValues(alpha: 0.72),
+                      cs.secondaryContainer.withValues(alpha: 0.45),
                     ],
                   ),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                 child: Row(
                   children: [
-                    FilledButton.icon(
-                      onPressed: (_checkingUpdate || _downloadingUpdate) ? null : _checkGithubUpdate,
-                      icon: _checkingUpdate
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Icon(Icons.system_update_rounded, size: 18),
-                      label: Text(_checkingUpdate ? '检查中...' : '检查更新'),
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: cs.primary,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(Icons.explore_rounded, color: cs.onPrimary, size: 26),
                     ),
-                    const SizedBox(width: 10),
-                    OutlinedButton.icon(
-                      onPressed: () => StrideBridge.openUrl(_repoUrl),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                      label: const Text('打开 GitHub'),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Text(
+                                'Stride',
+                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(width: 8),
+                              _MiniBadge(text: 'v$_versionName', color: cs.primary),
+                              const SizedBox(width: 5),
+                              _MiniBadge(text: _deviceAbi, color: cs.secondary),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '开源模拟位置、路线仿真与步频模拟工具',
+                            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
+              ),
+
+              // Repository Links (GitHub + GitLab)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Column(
+                  children: [
+                    _RepoLinkTile(
+                      badge: 'GH',
+                      badgeColor: const Color(0xFF24292F),
+                      title: 'GitHub 开源主仓库',
+                      url: _githubRepoUrl,
+                      onOpen: () => StrideBridge.openUrl(_githubRepoUrl),
+                      onCopy: () async {
+                        await Clipboard.setData(ClipboardData(text: _githubRepoUrl));
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已复制 GitHub 仓库地址')),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _RepoLinkTile(
+                      badge: 'GL',
+                      badgeColor: const Color(0xFFFC6D26),
+                      title: 'GitLab 镜像仓库（国内优选）',
+                      url: _gitlabRepoUrl,
+                      onOpen: () => StrideBridge.openUrl(_gitlabRepoUrl),
+                      onCopy: () async {
+                        await Clipboard.setData(ClipboardData(text: _gitlabRepoUrl));
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已复制 GitLab 镜像地址')),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Live background download banner (tap to reopen progress dialog)
+              ValueListenableBuilder<UpdateProgress>(
+                valueListenable: widget.updateProgress,
+                builder: (_, prog, __) {
+                  if (!prog.isDownloading) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: _checkingUpdate ? null : _checkUpdate,
+                          icon: _checkingUpdate
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.system_update_rounded, size: 18),
+                          label: Text(
+                            _checkingUpdate ? '正在测速检测 GitHub / GitLab...' : '检查更新（自动选择最快源）',
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: _showDownloadProgressDialog,
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.downloading_rounded, size: 18, color: cs.primary),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '正在后台下载 (${prog.source} 源) ${prog.percent}% · 点击查看',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: cs.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: prog.percent > 0 ? prog.percent / 100.0 : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
           ),
           const SizedBox(height: 12),
 
-          // FlClash-style Appearance Card
+          // Appearance Card
           _GroupCard(
             title: '外观与毛玻璃主题',
             children: [
@@ -585,6 +792,109 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MiniBadge extends StatelessWidget {
+  final String text;
+  final Color color;
+
+  const _MiniBadge({required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: color),
+      ),
+    );
+  }
+}
+
+class _RepoLinkTile extends StatelessWidget {
+  final String badge;
+  final Color badgeColor;
+  final String title;
+  final String url;
+  final VoidCallback onOpen;
+  final VoidCallback onCopy;
+
+  const _RepoLinkTile({
+    required this.badge,
+    required this.badgeColor,
+    required this.title,
+    required this.url,
+    required this.onOpen,
+    required this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onOpen,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  badge,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    Text(
+                      url.replaceFirst('https://', ''),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: cs.primary),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: '复制链接',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.copy_rounded, size: 17),
+                onPressed: onCopy,
+              ),
+              Icon(Icons.open_in_new_rounded, size: 16, color: cs.onSurfaceVariant),
+            ],
+          ),
+        ),
       ),
     );
   }

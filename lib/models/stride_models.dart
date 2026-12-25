@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 class GeoPoint {
   final double lat;
   final double lng;
@@ -266,6 +268,66 @@ class SavedRouteItem {
   }
 }
 
+class SavedPlaceItem {
+  final int id;
+  final String name;
+  final String address;
+  final double lat;
+  final double lng;
+
+  const SavedPlaceItem({
+    required this.id,
+    required this.name,
+    required this.address,
+    required this.lat,
+    required this.lng,
+  });
+
+  factory SavedPlaceItem.fromMap(Map<dynamic, dynamic> m) => SavedPlaceItem(
+        id: (m['id'] as num).toInt(),
+        name: m['name']?.toString() ?? '收藏地点',
+        address: m['address']?.toString() ?? '',
+        lat: (m['lat'] as num).toDouble(),
+        lng: (m['lng'] as num).toDouble(),
+      );
+}
+
+class UpdateProgress {
+  final bool isDownloading;
+  final int downloadedBytes;
+  final int totalBytes;
+  final int percent;
+  final String source;
+  final String assetName;
+
+  const UpdateProgress({
+    this.isDownloading = false,
+    this.downloadedBytes = 0,
+    this.totalBytes = 0,
+    this.percent = 0,
+    this.source = '',
+    this.assetName = '',
+  });
+
+  UpdateProgress copyWith({
+    bool? isDownloading,
+    int? downloadedBytes,
+    int? totalBytes,
+    int? percent,
+    String? source,
+    String? assetName,
+  }) {
+    return UpdateProgress(
+      isDownloading: isDownloading ?? this.isDownloading,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      totalBytes: totalBytes ?? this.totalBytes,
+      percent: percent ?? this.percent,
+      source: source ?? this.source,
+      assetName: assetName ?? this.assetName,
+    );
+  }
+}
+
 class RootStatus {
   final bool hasSu;
   final bool rootGranted;
@@ -291,4 +353,45 @@ String formatPace(double mps) {
   final mins = secPerKm ~/ 60;
   final secs = secPerKm % 60;
   return "$mins'${secs.toString().padLeft(2, '0')}\"/km";
+}
+
+double haversineMeters(GeoPoint a, GeoPoint b) {
+  const r = 6371008.8;
+  final dLat = (b.lat - a.lat) * math.pi / 180.0;
+  final dLng = (b.lng - a.lng) * math.pi / 180.0;
+  final lat1 = a.lat * math.pi / 180.0;
+  final lat2 = b.lat * math.pi / 180.0;
+  final h = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1) * math.cos(lat2) * math.sin(dLng / 2) * math.sin(dLng / 2);
+  return 2 * r * math.atan2(math.sqrt(h), math.sqrt(1 - h));
+}
+
+double computePolylineDistance(List<GeoPoint> points) {
+  if (points.length < 2) return 0.0;
+  double total = 0.0;
+  for (int i = 1; i < points.length; i++) {
+    total += haversineMeters(points[i - 1], points[i]);
+  }
+  return total;
+}
+
+/// Chaikin corner-cutting curve smoothing: turns sharp polyline corners into smooth
+/// natural running curves while preserving the exact start and end points.
+List<GeoPoint> smoothRouteCorners(List<GeoPoint> raw, {int iterations = 2}) {
+  if (raw.length < 3 || iterations <= 0) return List<GeoPoint>.from(raw);
+  var pts = List<GeoPoint>.from(raw);
+  for (int iter = 0; iter < iterations; iter++) {
+    final next = <GeoPoint>[pts.first];
+    for (int i = 0; i < pts.length - 1; i++) {
+      final p0 = pts[i];
+      final p1 = pts[i + 1];
+      final q = GeoPoint(p0.lat * 0.75 + p1.lat * 0.25, p0.lng * 0.75 + p1.lng * 0.25);
+      final r = GeoPoint(p0.lat * 0.25 + p1.lat * 0.75, p0.lng * 0.25 + p1.lng * 0.75);
+      if (i > 0) next.add(q);
+      if (i < pts.length - 2) next.add(r);
+    }
+    next.add(pts.last);
+    pts = next;
+  }
+  return pts;
 }

@@ -121,8 +121,11 @@ class BaiduMapPlatformView(
     }
 
     private fun rebuildStaticOverlays() {
-        staticOverlays.forEach { runCatching { it.remove() } }
+        baiduMap.clear()
         staticOverlays.clear()
+        liveMarker = null
+        trailPolyline = null
+        lastTrailSize = 0
 
         if (currentMode == SimulationMode.SINGLE_POINT) {
             val ov = baiduMap.addOverlay(

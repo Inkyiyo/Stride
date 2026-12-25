@@ -37,6 +37,7 @@ import com.baidu.mapapi.search.route.WalkingRouteResult
 import com.baidu.mapapi.search.sug.OnGetSuggestionResultListener
 import com.baidu.mapapi.search.sug.SuggestionSearch
 import com.baidu.mapapi.search.sug.SuggestionSearchOption
+import com.stride.location.data.SavedPlace
 import com.stride.location.data.SavedRoute
 import com.stride.location.engine.CoordinateConverter
 import com.stride.location.engine.GeoPoint
@@ -409,6 +410,9 @@ class MainActivity : FlutterActivity() {
                 val singleLat = call.argument<Double>("singleLat") ?: 39.90923
                 val singleLng = call.argument<Double>("singleLng") ?: 116.397428
                 val routePts = parsePoints(call.argument<List<Map<String, Any>>>("routePoints"))
+                if (mode == SimulationMode.ROUTE && routePts.isEmpty() && !SimulationController.snapshot.value.isRunning) {
+                    SimulationController.clearTrail()
+                }
                 mapPlatformView?.updateMapData(mode, GeoPoint(singleLat, singleLng), routePts)
                 result.success(true)
             }
@@ -598,6 +602,7 @@ class MainActivity : FlutterActivity() {
                     mapOf(
                         "versionName" to getAppVersionName(),
                         "repoUrl" to GithubUpdater.REPO_URL,
+                        "gitlabRepoUrl" to GithubUpdater.GITLAB_REPO_URL,
                         "abi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
                     )
                 )
@@ -698,6 +703,30 @@ class MainActivity : FlutterActivity() {
                     true
                 }.getOrDefault(false)
                 result.success(ok)
+            }
+            "listPlaces" -> {
+                scope.launch(Dispatchers.IO) {
+                    val places = StrideApplication.instance.routeStore.getAllPlaces().map { it.toMap() }
+                    withContext(Dispatchers.Main) { result.success(places) }
+                }
+            }
+            "savePlace" -> {
+                val name = call.argument<String>("name") ?: "收藏地点"
+                val address = call.argument<String>("address") ?: ""
+                val lat = call.argument<Double>("lat") ?: 39.90923
+                val lng = call.argument<Double>("lng") ?: 116.397428
+                val place = SavedPlace(name = name, address = address, bdLat = lat, bdLng = lng)
+                scope.launch(Dispatchers.IO) {
+                    val id = StrideApplication.instance.routeStore.insertPlace(place)
+                    withContext(Dispatchers.Main) { result.success(id) }
+                }
+            }
+            "deletePlace" -> {
+                val id = (call.argument<Number>("id"))?.toLong() ?: -1L
+                scope.launch(Dispatchers.IO) {
+                    StrideApplication.instance.routeStore.deletePlaceById(id)
+                    withContext(Dispatchers.Main) { result.success(true) }
+                }
             }
             else -> result.notImplemented()
         }

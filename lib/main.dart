@@ -94,16 +94,25 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   SimSnapshot _snapshot = const SimSnapshot();
   RootStatus _rootStatus = const RootStatus();
   bool _batteryWhitelisted = false;
-  int _updateProgressPercent = 0;
+  final ValueNotifier<UpdateProgress> _updateProgress =
+      ValueNotifier<UpdateProgress>(const UpdateProgress());
 
   GeoPoint _singlePoint = const GeoPoint(39.90923, 116.397428);
   GeoPoint _singleWgsPoint = const GeoPoint(39.9030, 116.3845);
   String _singleAddress = '正在定位...';
+  int? _activePlaceId;
 
-  List<GeoPoint> _routePoints = [];
+  List<GeoPoint> _rawRoutePoints = [];
+  bool _smoothCorners = true;
   String _routeName = '自定义路线';
   double _routeDistanceMeters = 0.0;
+  int? _activeRouteId;
+
   List<SavedRouteItem> _savedRoutes = [];
+  List<SavedPlaceItem> _savedPlaces = [];
+
+  List<GeoPoint> get _effectiveRoutePoints =>
+      _smoothCorners ? smoothRouteCorners(_rawRoutePoints) : _rawRoutePoints;
 
   StreamSubscription<Map<dynamic, dynamic>>? _eventSub;
   String _lastShownError = '';
@@ -117,6 +126,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   @override
   void dispose() {
     _eventSub?.cancel();
+    _updateProgress.dispose();
     super.dispose();
   }
 
@@ -141,12 +151,14 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     final root = await StrideBridge.checkRootStatus();
     final battery = await StrideBridge.isIgnoringBatteryOptimizations();
     final routes = await StrideBridge.listRoutes();
+    final places = await StrideBridge.listPlaces();
     if (!mounted) return;
     setState(() {
       _config = cfg;
       _rootStatus = root;
       _batteryWhitelisted = battery;
       _savedRoutes = routes;
+      _savedPlaces = places;
     });
 
     _locateMe();
@@ -172,8 +184,15 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     } else if (type == 'permissions_granted') {
       _locateMe();
     } else if (type == 'update_progress') {
+      final done = (event['downloadedBytes'] as num?)?.toInt() ?? 0;
+      final total = (event['totalBytes'] as num?)?.toInt() ?? 0;
       final pct = (event['percent'] as num?)?.toInt() ?? 0;
-      if (mounted) setState(() => _updateProgressPercent = pct);
+      _updateProgress.value = _updateProgress.value.copyWith(
+        isDownloading: pct < 100,
+        downloadedBytes: done,
+        totalBytes: total > 0 ? total : _updateProgress.value.totalBytes,
+        percent: pct,
+      );
     }
   }
 
@@ -200,9 +219,11 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   Future<void> _onPointPicked(GeoPoint pt, String? label) async {
     if (_mode == SimMode.singlePoint) {
       final wgs = await StrideBridge.bd09ToWgs84(pt.lat, pt.lng);
+      if (!mounted) return;
       setState(() {
         _singlePoint = pt;
         _singleWgsPoint = wgs;
+        _activePlaceId = null;
         if (label != null) _singleAddress = label;
       });
       await _syncOverlays();
@@ -215,12 +236,10 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
         setState(() => _singleAddress = geo['address'] ?? '已选位置');
       }
     } else {
-      final next = [..._routePoints, pt];
-      final dist = await StrideBridge.computeDistance(next);
-      if (!mounted) return;
       setState(() {
-        _routePoints = next;
-        _routeDistanceMeters = dist;
+        _rawRoutePoints = [..._rawRoutePoints, pt];
+        _activeRouteId = null;
+        _routeDistanceMeters = computePolylineDistance(_effectiveRoutePoints);
       });
       await _syncOverlays();
     }
@@ -253,7 +272,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     await StrideBridge.syncMapOverlays(
       mode: _mode,
       singlePoint: _singlePoint,
-      routePoints: _routePoints,
+      routePoints: _effectiveRoutePoints,
     );
   }
 
@@ -268,58 +287,40 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   }
 
   Future<void> _onUndoPoint() async {
-    if (_routePoints.isEmpty) return;
-    final next = _routePoints.sublist(0, _routePoints.length - 1);
-    final dist = await StrideBridge.computeDistance(next);
-    if (!mounted) return;
+    if (_rawRoutePoints.isEmpty) return;
     setState(() {
-      _routePoints = next;
-      _routeDistanceMeters = dist;
+      _rawRoutePoints = _rawRoutePoints.sublist(0, _rawRoutePoints.length - 1);
+      _activeRouteId = null;
+      _routeDistanceMeters = computePolylineDistance(_effectiveRoutePoints);
     });
     await _syncOverlays();
   }
 
   Future<void> _onClearRoute() async {
     setState(() {
-      _routePoints = [];
+      _rawRoutePoints = [];
+      _activeRouteId = null;
       _routeName = '自定义路线';
       _routeDistanceMeters = 0.0;
     });
     await _syncOverlays();
   }
 
-  Future<void> _onSnapRoad(bool walking) async {
-    if (_routePoints.length < 2) return;
-    final planned = await StrideBridge.planRoute(
-      _routePoints.first,
-      _routePoints.last,
-      walking: walking,
-    );
-    if (!mounted) return;
-    if (planned.length >= 2) {
-      final dist = await StrideBridge.computeDistance(planned);
-      if (!mounted) return;
-      setState(() {
-        _routePoints = planned;
-        _routeDistanceMeters = dist;
-      });
-      await _syncOverlays();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已贴合${walking ? '步行' : '驾车'}道路（${planned.length} 个轨迹点）')),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('路线规划失败，请确认起终点在合理距离内')),
-      );
-    }
+  Future<void> _onToggleSmoothCorners(bool enabled) async {
+    setState(() {
+      _smoothCorners = enabled;
+      _routeDistanceMeters = computePolylineDistance(_effectiveRoutePoints);
+    });
+    await _syncOverlays();
   }
 
   Future<void> _onSaveRoute(String name) async {
-    await StrideBridge.saveRoute(name, _routePoints, _config);
+    final id = await StrideBridge.saveRoute(name, _effectiveRoutePoints, _config);
     final routes = await StrideBridge.listRoutes();
     if (!mounted) return;
     setState(() {
       _routeName = name;
+      _activeRouteId = id > 0 ? id : null;
       _savedRoutes = routes;
     });
     ScaffoldMessenger.of(context).showSnackBar(
@@ -327,26 +328,26 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     );
   }
 
-  Future<void> _onStartStop() async {
-    if (_snapshot.isRunning) {
-      await StrideBridge.stopMock();
-      return;
-    }
-    if (_mode == SimMode.singlePoint) {
-      await StrideBridge.startSingleMock(_singlePoint, _config);
-    } else {
-      if (_routePoints.length < 2) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请先在地图上点选至少 2 个路线途经点')),
-        );
-        return;
-      }
-      await StrideBridge.startRouteMock(_routeName, _routePoints, _config);
-    }
+  Future<void> _onSaveCurrentPlace(String name) async {
+    final id = await StrideBridge.savePlace(
+      name: name,
+      address: _singleAddress,
+      lat: _singlePoint.lat,
+      lng: _singlePoint.lng,
+    );
+    final places = await StrideBridge.listPlaces();
+    if (!mounted) return;
+    setState(() {
+      _activePlaceId = id > 0 ? id : null;
+      _singleAddress = name;
+      _savedPlaces = places;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已收藏地点：$name')),
+    );
   }
 
-  Future<void> _onReplayRoute(SavedRouteItem item) async {
+  Future<void> _onLoadSavedRoute(SavedRouteItem item, {bool autoPlay = false}) async {
     final nextCfg = _config.copyWith(
       minSpeedMps: item.minSpeedMps,
       maxSpeedMps: item.maxSpeedMps,
@@ -360,20 +361,69 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     setState(() {
       _tabIndex = 0;
       _mode = SimMode.route;
+      _activeRouteId = item.id;
       _routeName = item.name;
-      _routePoints = item.points;
+      _rawRoutePoints = item.points;
+      _smoothCorners = false;
       _routeDistanceMeters = item.totalDistanceMeters;
       _config = nextCfg;
     });
     await StrideBridge.saveConfig(nextCfg);
     await _syncOverlays();
     await StrideBridge.fitRouteBounds(item.points);
-    await StrideBridge.startRouteMock(item.name, item.points, nextCfg);
+    if (autoPlay) {
+      await StrideBridge.startRouteMock(item.name, item.points, nextCfg);
+    }
   }
 
-  Future<void> _refreshRoutes() async {
+  Future<void> _onLoadSavedPlace(SavedPlaceItem item) async {
+    final pt = GeoPoint(item.lat, item.lng);
+    final wgs = await StrideBridge.bd09ToWgs84(item.lat, item.lng);
+    if (!mounted) return;
+    setState(() {
+      _tabIndex = 0;
+      _mode = SimMode.singlePoint;
+      _activePlaceId = item.id;
+      _singlePoint = pt;
+      _singleWgsPoint = wgs;
+      _singleAddress = item.name;
+    });
+    await _syncOverlays();
+    await StrideBridge.moveCamera(item.lat, item.lng, zoom: 16.5);
+    if (_snapshot.isRunning && _snapshot.mode == SimMode.singlePoint) {
+      await StrideBridge.updateSinglePoint(pt);
+    }
+  }
+
+  Future<void> _onStartStop() async {
+    if (_snapshot.isRunning) {
+      await StrideBridge.stopMock();
+      return;
+    }
+    if (_mode == SimMode.singlePoint) {
+      await StrideBridge.startSingleMock(_singlePoint, _config);
+    } else {
+      final pts = _effectiveRoutePoints;
+      if (pts.length < 2) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先在地图上点选至少 2 个路线途经点')),
+        );
+        return;
+      }
+      await StrideBridge.startRouteMock(_routeName, pts, _config);
+    }
+  }
+
+  Future<void> _refreshLibrary() async {
     final routes = await StrideBridge.listRoutes();
-    if (mounted) setState(() => _savedRoutes = routes);
+    final places = await StrideBridge.listPlaces();
+    if (mounted) {
+      setState(() {
+        _savedRoutes = routes;
+        _savedPlaces = places;
+      });
+    }
   }
 
   Future<RootStatus> _refreshRoot() async {
@@ -404,30 +454,58 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
             singlePoint: _singlePoint,
             singleAddress: _singleAddress,
             singleWgsPoint: _singleWgsPoint,
-            routePoints: _routePoints,
+            routePoints: _rawRoutePoints,
+            smoothCorners: _smoothCorners,
             routeName: _routeName,
             routeDistanceMeters: _routeDistanceMeters,
+            savedRoutes: _savedRoutes,
+            savedPlaces: _savedPlaces,
+            activeRouteId: _activeRouteId,
+            activePlaceId: _activePlaceId,
             onModeChanged: _onModeChanged,
             onConfigChanged: _onConfigChanged,
             onUndoPoint: _onUndoPoint,
             onClearRoute: _onClearRoute,
-            onSnapRoad: _onSnapRoad,
+            onToggleSmoothCorners: _onToggleSmoothCorners,
             onSaveRoute: _onSaveRoute,
+            onSaveCurrentPlace: _onSaveCurrentPlace,
+            onLoadSavedRoute: (r) => _onLoadSavedRoute(r, autoPlay: false),
+            onLoadSavedPlace: _onLoadSavedPlace,
+            onOpenLibrary: () {
+              setState(() => _tabIndex = 1);
+              _refreshLibrary();
+            },
             onStartStop: _onStartStop,
             onSelectSearchPoint: _onSelectSearchPoint,
             onLocateMe: _locateMe,
           ),
           RoutesPage(
             routes: _savedRoutes,
-            onRefresh: _refreshRoutes,
-            onReplayRoute: _onReplayRoute,
+            places: _savedPlaces,
+            onRefresh: _refreshLibrary,
+            onReplayRoute: (r) => _onLoadSavedRoute(r, autoPlay: true),
+            onSelectPlace: _onLoadSavedPlace,
+            onCreateRouteOnMap: () {
+              setState(() {
+                _tabIndex = 0;
+                _mode = SimMode.route;
+              });
+              _syncOverlays();
+            },
+            onPickPlaceOnMap: () {
+              setState(() {
+                _tabIndex = 0;
+                _mode = SimMode.singlePoint;
+              });
+              _syncOverlays();
+            },
           ),
           SettingsPage(
             config: _config,
             snapshot: _snapshot,
             rootStatus: _rootStatus,
             batteryWhitelisted: _batteryWhitelisted,
-            updateProgressPercent: _updateProgressPercent,
+            updateProgress: _updateProgress,
             themeMode: widget.themeMode,
             seedColor: widget.seedColor,
             onConfigChanged: _onConfigChanged,
@@ -444,8 +522,8 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
           child: GlassSurface(
             borderRadius: 28,
-            blurSigma: 24,
-            opacity: 0.78,
+            blurSigma: 12,
+            opacity: 0.80,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -465,7 +543,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
                   selected: _tabIndex == 1,
                   onTap: () {
                     setState(() => _tabIndex = 1);
-                    _refreshRoutes();
+                    _refreshLibrary();
                   },
                   colorScheme: cs,
                 ),

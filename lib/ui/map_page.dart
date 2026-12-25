@@ -14,14 +14,23 @@ class MapPage extends StatefulWidget {
   final String singleAddress;
   final GeoPoint singleWgsPoint;
   final List<GeoPoint> routePoints;
+  final bool smoothCorners;
   final String routeName;
   final double routeDistanceMeters;
+  final List<SavedRouteItem> savedRoutes;
+  final List<SavedPlaceItem> savedPlaces;
+  final int? activeRouteId;
+  final int? activePlaceId;
   final ValueChanged<SimMode> onModeChanged;
   final ValueChanged<SimConfig> onConfigChanged;
   final VoidCallback onUndoPoint;
   final VoidCallback onClearRoute;
-  final Future<void> Function(bool walking) onSnapRoad;
+  final ValueChanged<bool> onToggleSmoothCorners;
   final Future<void> Function(String name) onSaveRoute;
+  final Future<void> Function(String name) onSaveCurrentPlace;
+  final ValueChanged<SavedRouteItem> onLoadSavedRoute;
+  final ValueChanged<SavedPlaceItem> onLoadSavedPlace;
+  final VoidCallback onOpenLibrary;
   final VoidCallback onStartStop;
   final Future<void> Function(GeoPoint pt, String? label) onSelectSearchPoint;
   final VoidCallback onLocateMe;
@@ -36,14 +45,23 @@ class MapPage extends StatefulWidget {
     required this.singleAddress,
     required this.singleWgsPoint,
     required this.routePoints,
+    required this.smoothCorners,
     required this.routeName,
     required this.routeDistanceMeters,
+    required this.savedRoutes,
+    required this.savedPlaces,
+    required this.activeRouteId,
+    required this.activePlaceId,
     required this.onModeChanged,
     required this.onConfigChanged,
     required this.onUndoPoint,
     required this.onClearRoute,
-    required this.onSnapRoad,
+    required this.onToggleSmoothCorners,
     required this.onSaveRoute,
+    required this.onSaveCurrentPlace,
+    required this.onLoadSavedRoute,
+    required this.onLoadSavedPlace,
+    required this.onOpenLibrary,
     required this.onStartStop,
     required this.onSelectSearchPoint,
     required this.onLocateMe,
@@ -146,7 +164,7 @@ class _MapPageState extends State<MapPage> {
     await widget.onSelectSearchPoint(GeoPoint(s.lat, s.lng), s.key);
   }
 
-  Future<void> _showSaveDialog() async {
+  Future<void> _showSaveRouteDialog() async {
     if (widget.routePoints.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请先在地图上添加至少 2 个途经点')),
@@ -181,6 +199,36 @@ class _MapPageState extends State<MapPage> {
     }
   }
 
+  Future<void> _showSavePlaceDialog() async {
+    final defaultName = widget.singleAddress == '正在定位...' ? '收藏地点' : widget.singleAddress;
+    final ctrl = TextEditingController(text: defaultName);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('收藏当前地点'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: '地点名称',
+            hintText: '例如：学校操场 / 公司打卡点',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('收藏'),
+          ),
+        ],
+      ),
+    );
+    if (name != null && name.isNotEmpty) {
+      await widget.onSaveCurrentPlace(name);
+    }
+  }
+
   void _openParamsSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -207,7 +255,7 @@ class _MapPageState extends State<MapPage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Fullscreen Baidu TextureMapView (composites seamlessly with BackdropFilter)
+          // 1. Fullscreen Baidu TextureMapView
           const Positioned.fill(
             child: AndroidView(
               viewType: 'stride_baidu_map',
@@ -216,7 +264,7 @@ class _MapPageState extends State<MapPage> {
             ),
           ),
 
-          // 2. Top Floating Glass Search Bar + Live Autocomplete + Mode Switcher + Telemetry HUD
+          // 2. Top Floating Glass Search Bar + Autocomplete + Mode Switcher + Telemetry HUD
           Positioned(
             top: 0,
             left: 0,
@@ -228,11 +276,10 @@ class _MapPageState extends State<MapPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Frosted Glass Search Pill
                     GlassSurface(
                       borderRadius: 26,
-                      blurSigma: 22,
-                      opacity: 0.78,
+                      blurSigma: 12,
+                      opacity: 0.80,
                       child: TextField(
                         controller: _searchCtrl,
                         focusNode: _searchFocus,
@@ -267,13 +314,12 @@ class _MapPageState extends State<MapPage> {
                       ),
                     ),
 
-                    // Live Autocomplete Frosted Dropdown
                     if (_suggestions.isNotEmpty)
                       GlassSurface(
                         margin: const EdgeInsets.only(top: 6),
                         borderRadius: 20,
-                        blurSigma: 24,
-                        opacity: 0.84,
+                        blurSigma: 14,
+                        opacity: 0.86,
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxHeight: 260),
                           child: ListView.separated(
@@ -316,7 +362,6 @@ class _MapPageState extends State<MapPage> {
                         ),
                       ),
 
-                    // Clear Mode Switcher Row + Run Mode Pill
                     if (_suggestions.isEmpty) ...[
                       const SizedBox(height: 8),
                       Row(
@@ -324,8 +369,8 @@ class _MapPageState extends State<MapPage> {
                           Expanded(
                             child: GlassSurface(
                               borderRadius: 22,
-                              blurSigma: 20,
-                              opacity: 0.74,
+                              blurSigma: 10,
+                              opacity: 0.78,
                               padding: const EdgeInsets.all(3),
                               child: Row(
                                 children: [
@@ -388,7 +433,6 @@ class _MapPageState extends State<MapPage> {
                         ],
                       ),
 
-                      // Contextual Hint Pill (lightweight glass for 60fps map panning)
                       if (!snap.isRunning)
                         GlassSurface(
                           margin: const EdgeInsets.only(top: 6),
@@ -408,7 +452,7 @@ class _MapPageState extends State<MapPage> {
                               Text(
                                 isRoute
                                     ? '路线模式 · 点击地图添加途经点（已选 ${widget.routePoints.length} 个）'
-                                    : '单点模式 · 点击地图任意位置设为虚拟定位',
+                                    : '单点模式 · 点击地图或下方快捷地点设为模拟位置',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
@@ -419,7 +463,6 @@ class _MapPageState extends State<MapPage> {
                           ),
                         ),
 
-                      // Live Frosted Telemetry HUD while running
                       if (snap.isRunning) _buildTelemetryCard(context, snap),
                     ],
                   ],
@@ -431,7 +474,7 @@ class _MapPageState extends State<MapPage> {
           // 3. Right Floating Glass Map Tools
           Positioned(
             right: 12,
-            bottom: bottomNavClearance + (isRoute ? 142 : 96),
+            bottom: bottomNavClearance + (isRoute ? 182 : 162),
             child: Column(
               children: [
                 GlassCircleButton(
@@ -465,20 +508,21 @@ class _MapPageState extends State<MapPage> {
             ),
           ),
 
-          // 4. Bottom Frosted Glass Action Dock
+          // 4. Bottom Frosted Glass Action Dock with Available Places/Routes + Inline Config
           Positioned(
             left: 12,
             right: 12,
             bottom: bottomNavClearance,
             child: GlassSurface(
               borderRadius: 24,
-              blurSigma: 24,
-              opacity: 0.80,
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              blurSigma: 12,
+              opacity: 0.84,
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Top Header: Selected Target + Tune + Start/Stop
                   Row(
                     children: [
                       Container(
@@ -510,7 +554,7 @@ class _MapPageState extends State<MapPage> {
                             const SizedBox(height: 2),
                             Text(
                               isRoute
-                                  ? '里程 ${formatDistance(widget.routeDistanceMeters)} · ${widget.config.minSpeedMps.toStringAsFixed(1)}~${widget.config.maxSpeedMps.toStringAsFixed(1)} m/s${widget.config.driftEnabled ? ' · 偏移±${widget.config.maxDriftMeters.toStringAsFixed(1)}m' : ''}'
+                                  ? '里程 ${formatDistance(widget.routeDistanceMeters)} · ${widget.config.minSpeedMps.toStringAsFixed(1)}~${widget.config.maxSpeedMps.toStringAsFixed(1)} m/s'
                                   : 'WGS84: ${widget.singleWgsPoint.lat.toStringAsFixed(5)}, ${widget.singleWgsPoint.lng.toStringAsFixed(5)}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -522,7 +566,7 @@ class _MapPageState extends State<MapPage> {
                       const SizedBox(width: 6),
                       IconButton.filledTonal(
                         onPressed: _openParamsSheet,
-                        tooltip: '模拟参数',
+                        tooltip: '修改速度与模拟参数',
                         icon: const Icon(Icons.tune_rounded, size: 20),
                       ),
                       const SizedBox(width: 6),
@@ -545,37 +589,223 @@ class _MapPageState extends State<MapPage> {
                     ],
                   ),
 
-                  // Route Quick Editing Row (clean 3-button row)
-                  if (isRoute) ...[
-                    const SizedBox(height: 10),
-                    Row(
+                  const SizedBox(height: 8),
+
+                  // Saved Routes / Places Selector Strip
+                  if (isRoute)
+                    _buildSavedRoutesStrip(context, cs)
+                  else
+                    _buildSavedPlacesStrip(context, cs),
+
+                  const SizedBox(height: 6),
+
+                  // Bottom Row: Quick Config Pills (Speed/Drift/Cadence) + Mode Actions
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
                       children: [
+                        if (isRoute) ...[
+                          _QuickActionChip(
+                            icon: Icons.undo_rounded,
+                            label: '撤销',
+                            onTap: widget.routePoints.isNotEmpty ? widget.onUndoPoint : null,
+                          ),
+                          const SizedBox(width: 6),
+                          _QuickActionChip(
+                            icon: Icons.delete_sweep_rounded,
+                            label: '清空',
+                            onTap: widget.routePoints.isNotEmpty ? widget.onClearRoute : null,
+                          ),
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            avatar: Icon(
+                              Icons.gesture_rounded,
+                              size: 15,
+                              color: widget.smoothCorners ? cs.onPrimary : cs.primary,
+                            ),
+                            label: Text(
+                              '平滑拐角',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: widget.smoothCorners ? cs.onPrimary : cs.onSurface,
+                              ),
+                            ),
+                            selected: widget.smoothCorners,
+                            showCheckmark: false,
+                            selectedColor: cs.primary,
+                            backgroundColor: cs.surface.withValues(alpha: 0.65),
+                            side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+                            visualDensity: VisualDensity.compact,
+                            onSelected: widget.onToggleSmoothCorners,
+                          ),
+                          const SizedBox(width: 6),
+                          _QuickActionChip(
+                            icon: Icons.bookmark_add_rounded,
+                            label: '保存',
+                            tonal: true,
+                            onTap: widget.routePoints.length >= 2 ? _showSaveRouteDialog : null,
+                          ),
+                          const SizedBox(width: 6),
+                        ] else ...[
+                          _QuickActionChip(
+                            icon: Icons.bookmark_add_rounded,
+                            label: '收藏此点',
+                            tonal: true,
+                            onTap: _showSavePlaceDialog,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        // Quick editable speed & config summary chip
                         _QuickActionChip(
-                          icon: Icons.undo_rounded,
-                          label: '撤销',
-                          onTap: widget.routePoints.isNotEmpty ? widget.onUndoPoint : null,
-                        ),
-                        const SizedBox(width: 8),
-                        _QuickActionChip(
-                          icon: Icons.delete_sweep_rounded,
-                          label: '清空',
-                          onTap: widget.routePoints.isNotEmpty ? widget.onClearRoute : null,
-                        ),
-                        const Spacer(),
-                        _QuickActionChip(
-                          icon: Icons.bookmark_add_rounded,
-                          label: '保存路线',
-                          tonal: true,
-                          onTap: widget.routePoints.length >= 2 ? _showSaveDialog : null,
+                          icon: Icons.speed_rounded,
+                          label:
+                              '${widget.config.minSpeedMps.toStringAsFixed(1)}~${widget.config.maxSpeedMps.toStringAsFixed(1)} m/s${widget.config.driftEnabled ? ' · ±${widget.config.maxDriftMeters.toStringAsFixed(1)}m' : ''}${widget.config.cadenceEnabled ? ' · ${widget.config.minCadenceSpm}步' : ''}',
+                          onTap: _openParamsSheet,
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSavedRoutesStrip(BuildContext context, ColorScheme cs) {
+    if (widget.savedRoutes.isEmpty) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: widget.onOpenLibrary,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.add_road_rounded, size: 16, color: cs.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '暂无可用路线 · 点击地图绘点保存，或点此前往路线库添加',
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, fontWeight: FontWeight.w500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 16, color: cs.primary),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: widget.savedRoutes.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (_, idx) {
+          if (idx == widget.savedRoutes.length) {
+            return ActionChip(
+              avatar: Icon(Icons.add_rounded, size: 15, color: cs.primary),
+              label: const Text('管理路线', style: TextStyle(fontSize: 11.5)),
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.onOpenLibrary,
+            );
+          }
+          final r = widget.savedRoutes[idx];
+          final active = widget.activeRouteId == r.id;
+          return ChoiceChip(
+            label: Text(
+              '${r.name} · ${formatDistance(r.totalDistanceMeters)}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            selected: active,
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            onSelected: (_) => widget.onLoadSavedRoute(r),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSavedPlacesStrip(BuildContext context, ColorScheme cs) {
+    if (widget.savedPlaces.isEmpty) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _showSavePlaceDialog,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.add_location_alt_rounded, size: 16, color: cs.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '暂无常用地点 · 点击收藏当前点或去路线库添加地点',
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, fontWeight: FontWeight.w500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 16, color: cs.primary),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: widget.savedPlaces.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (_, idx) {
+          if (idx == widget.savedPlaces.length) {
+            return ActionChip(
+              avatar: Icon(Icons.add_rounded, size: 15, color: cs.primary),
+              label: const Text('管理地点', style: TextStyle(fontSize: 11.5)),
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.onOpenLibrary,
+            );
+          }
+          final p = widget.savedPlaces[idx];
+          final active = widget.activePlaceId == p.id;
+          return ChoiceChip(
+            avatar: Icon(Icons.place_rounded, size: 14, color: active ? cs.primary : cs.onSurfaceVariant),
+            label: Text(
+              p.name,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            selected: active,
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            onSelected: (_) => widget.onLoadSavedPlace(p),
+          );
+        },
       ),
     );
   }
@@ -586,9 +816,9 @@ class _MapPageState extends State<MapPage> {
     return GlassSurface(
       margin: const EdgeInsets.only(top: 8),
       borderRadius: 18,
-      blurSigma: 22,
+      blurSigma: 12,
       tintColor: const Color(0xFF0F172A),
-      opacity: 0.78,
+      opacity: 0.82,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -741,7 +971,7 @@ class _QuickActionChip extends StatelessWidget {
     return ActionChip(
       avatar: Icon(
         icon,
-        size: 16,
+        size: 15,
         color: !enabled
             ? cs.onSurface.withValues(alpha: 0.35)
             : (tonal ? cs.onSecondaryContainer : cs.primary),
@@ -749,7 +979,7 @@ class _QuickActionChip extends StatelessWidget {
       label: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: 11.5,
           fontWeight: FontWeight.w600,
           color: !enabled
               ? cs.onSurface.withValues(alpha: 0.35)
@@ -800,8 +1030,8 @@ class _ParamsBottomSheetState extends State<_ParamsBottomSheet> {
     final cs = Theme.of(context).colorScheme;
     return GlassSurface(
       borderRadius: 28,
-      blurSigma: 26,
-      opacity: 0.88,
+      blurSigma: 20,
+      opacity: 0.90,
       child: DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.68,

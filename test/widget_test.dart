@@ -32,4 +32,19 @@ void main() {
     expect(decoded.cadenceEnabled, true);
     expect(decoded.loopMode, LoopModeType.pingPong);
   });
+
+  test('smoothRouteCorners preserves endpoints and adds smooth intermediate curve points', () {
+    const raw = [
+      GeoPoint(27.9170, 112.9204),
+      GeoPoint(27.9180, 112.9204),
+      GeoPoint(27.9180, 112.9214),
+    ];
+    final smoothed = smoothRouteCorners(raw, iterations: 2);
+    expect(smoothed.length, greaterThan(raw.length));
+    expect(smoothed.first.lat, raw.first.lat);
+    expect(smoothed.first.lng, raw.first.lng);
+    expect(smoothed.last.lat, raw.last.lat);
+    expect(smoothed.last.lng, raw.last.lng);
+    expect(computePolylineDistance(smoothed), greaterThan(100));
+  });
 }

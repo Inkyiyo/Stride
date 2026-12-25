@@ -208,8 +208,9 @@ class StrideBridge {
   static Future<Map<String, String>> getAppInfo() async {
     final res = await _method.invokeMethod<Map<dynamic, dynamic>>('getAppInfo');
     return {
-      'versionName': res?['versionName']?.toString() ?? '2.1.0',
+      'versionName': res?['versionName']?.toString() ?? '2.3.0',
       'repoUrl': res?['repoUrl']?.toString() ?? 'https://github.com/Inkyiyo/Stride',
+      'gitlabRepoUrl': res?['gitlabRepoUrl']?.toString() ?? 'https://gitlab.com/inkyiyo/stride',
       'abi': res?['abi']?.toString() ?? 'arm64-v8a',
     };
   }
@@ -250,4 +251,28 @@ class StrideBridge {
   static Future<bool> openAppDetails() async {
     return (await _method.invokeMethod<bool>('openAppDetails')) ?? false;
   }
+
+  static Future<List<SavedPlaceItem>> listPlaces() async {
+    final res = await _method.invokeMethod<List<dynamic>>('listPlaces');
+    if (res == null) return [];
+    return res.map((e) => SavedPlaceItem.fromMap(e as Map)).toList();
+  }
+
+  static Future<int> savePlace({
+    required String name,
+    required String address,
+    required double lat,
+    required double lng,
+  }) async {
+    final res = await _method.invokeMethod<num>('savePlace', {
+      'name': name,
+      'address': address,
+      'lat': lat,
+      'lng': lng,
+    });
+    return res?.toInt() ?? -1;
+  }
+
+  static Future<void> deletePlace(int id) =>
+      _method.invokeMethod('deletePlace', {'id': id});
 }

@@ -42,7 +42,25 @@ data class SavedRoute(
     )
 }
 
-class RouteStore(context: Context) : SQLiteOpenHelper(context, "stride_routes_v2.db", null, 1) {
+data class SavedPlace(
+    val id: Long = 0L,
+    val name: String,
+    val address: String,
+    val bdLat: Double,
+    val bdLng: Double,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "id" to id,
+        "name" to name,
+        "address" to address,
+        "lat" to bdLat,
+        "lng" to bdLng,
+        "createdAt" to createdAt
+    )
+}
+
+class RouteStore(context: Context) : SQLiteOpenHelper(context, "stride_routes_v2.db", null, 2) {
 
     private val gson = Gson()
 
@@ -66,9 +84,29 @@ class RouteStore(context: Context) : SQLiteOpenHelper(context, "stride_routes_v2
             )
             """.trimIndent()
         )
+        createPlacesTable(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            createPlacesTable(db)
+        }
+    }
+
+    private fun createPlacesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS saved_places (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                address TEXT NOT NULL,
+                bd_lat REAL NOT NULL,
+                bd_lng REAL NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
 
     fun insert(route: SavedRoute): Long {
         val cv = ContentValues().apply {
@@ -123,5 +161,41 @@ class RouteStore(context: Context) : SQLiteOpenHelper(context, "stride_routes_v2
 
     fun deleteById(id: Long) {
         writableDatabase.delete("saved_routes", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun insertPlace(place: SavedPlace): Long {
+        val cv = ContentValues().apply {
+            put("name", place.name)
+            put("address", place.address)
+            put("bd_lat", place.bdLat)
+            put("bd_lng", place.bdLng)
+            put("created_at", place.createdAt)
+        }
+        return writableDatabase.insert("saved_places", null, cv)
+    }
+
+    fun getAllPlaces(): List<SavedPlace> {
+        val list = mutableListOf<SavedPlace>()
+        readableDatabase.query(
+            "saved_places", null, null, null, null, null, "created_at DESC"
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    SavedPlace(
+                        id = c.getLong(c.getColumnIndexOrThrow("id")),
+                        name = c.getString(c.getColumnIndexOrThrow("name")),
+                        address = c.getString(c.getColumnIndexOrThrow("address")),
+                        bdLat = c.getDouble(c.getColumnIndexOrThrow("bd_lat")),
+                        bdLng = c.getDouble(c.getColumnIndexOrThrow("bd_lng")),
+                        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"))
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun deletePlaceById(id: Long) {
+        writableDatabase.delete("saved_places", "id = ?", arrayOf(id.toString()))
     }
 }
