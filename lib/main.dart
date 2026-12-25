@@ -78,6 +78,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   SimSnapshot _snapshot = const SimSnapshot();
   RootStatus _rootStatus = const RootStatus();
   bool _batteryWhitelisted = false;
+  int _updateProgressPercent = 0;
 
   GeoPoint _singlePoint = const GeoPoint(39.90923, 116.397428);
   GeoPoint _singleWgsPoint = const GeoPoint(39.9030, 116.3845);
@@ -104,6 +105,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   }
 
   Future<void> _bootstrap() async {
+    _eventSub = StrideBridge.events.listen(_handleNativeEvent);
     await StrideBridge.requestPermissions();
     final cfg = await StrideBridge.loadConfig();
     final root = await StrideBridge.checkRootStatus();
@@ -117,7 +119,6 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
       _savedRoutes = routes;
     });
 
-    _eventSub = StrideBridge.events.listen(_handleNativeEvent);
     _locateMe();
   }
 
@@ -138,6 +139,11 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
       final lng = (event['lng'] as num).toDouble();
       final poi = event['poiName']?.toString();
       _onPointPicked(GeoPoint(lat, lng), poi?.isNotEmpty == true ? poi : null);
+    } else if (type == 'permissions_granted') {
+      _locateMe();
+    } else if (type == 'update_progress') {
+      final pct = (event['percent'] as num?)?.toInt() ?? 0;
+      if (mounted) setState(() => _updateProgressPercent = pct);
     }
   }
 
@@ -340,9 +346,10 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     if (mounted) setState(() => _savedRoutes = routes);
   }
 
-  Future<void> _refreshRoot() async {
+  Future<RootStatus> _refreshRoot() async {
     final status = await StrideBridge.checkRootStatus();
     if (mounted) setState(() => _rootStatus = status);
+    return status;
   }
 
   Future<void> _refreshBattery() async {
@@ -390,6 +397,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
             snapshot: _snapshot,
             rootStatus: _rootStatus,
             batteryWhitelisted: _batteryWhitelisted,
+            updateProgressPercent: _updateProgressPercent,
             themeMode: widget.themeMode,
             seedColor: widget.seedColor,
             onConfigChanged: _onConfigChanged,

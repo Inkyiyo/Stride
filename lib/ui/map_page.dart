@@ -354,11 +354,11 @@ class _MapPageState extends State<MapPage> {
                           const SizedBox(width: 8),
                           GlassSurface(
                             borderRadius: 20,
-                            blurSigma: 18,
+                            enableBlur: false,
                             tintColor: widget.config.runMode == RunModeType.root
                                 ? cs.tertiaryContainer
                                 : cs.secondaryContainer,
-                            opacity: 0.82,
+                            opacity: 0.90,
                             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -389,13 +389,13 @@ class _MapPageState extends State<MapPage> {
                         ],
                       ),
 
-                      // Contextual Frosted Hint Pill
+                      // Contextual Hint Pill (lightweight glass for 60fps map panning)
                       if (!snap.isRunning)
                         GlassSurface(
                           margin: const EdgeInsets.only(top: 6),
                           borderRadius: 16,
-                          blurSigma: 16,
-                          opacity: 0.72,
+                          enableBlur: false,
+                          opacity: 0.86,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,

@@ -213,6 +213,22 @@ class MockLocationService : LifecycleService() {
                 if (notifTickCounter % 4 == 0) {
                     updateNotification(snapshot)
                 }
+                if (notifTickCounter == 1 || notifTickCounter % 20 == 0) {
+                    StrideLogger.info(
+                        "TICK",
+                        String.format(
+                            Locale.US,
+                            "wgs=(%.5f,%.5f) spd=%.2fm/s drift=%+.1fm prog=%d%% cad=%d steps=%d",
+                            snapshot.currentWgsLat,
+                            snapshot.currentWgsLng,
+                            snapshot.currentSpeedMps,
+                            snapshot.currentDriftMeters,
+                            (snapshot.progress * 100).toInt(),
+                            snapshot.currentCadenceSpm,
+                            snapshot.totalSimulatedSteps
+                        )
+                    )
+                }
 
                 delay(activeConfig.updateIntervalMs.coerceIn(200L, 2000L))
             }

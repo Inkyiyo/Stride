@@ -52,7 +52,10 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
+import android.content.Context
+import android.location.LocationManager
 import android.os.PowerManager
+import com.stride.location.util.GithubUpdater
 import com.stride.location.util.StrideLogger
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
@@ -106,14 +109,20 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         joystickManager = JoystickOverlayManager(this)
         initBaiduServices()
+        StrideLogger.info(
+            "UI",
+            "FlutterEngine configured (version=${getAppVersionName()}, abi=${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"})"
+        )
 
         flutterEngine.platformViewsController.registry.registerViewFactory(
             MAP_VIEW_TYPE,
             BaiduMapPlatformViewFactory(
                 onViewCreated = { view ->
                     mapPlatformView = view
+                    StrideLogger.info("MAP", "Baidu TextureMapView attached")
                 },
                 onMapTapped = { lat, lng, poiName ->
+                    StrideLogger.info("MAP", "Tap lat=${"%.5f".format(lat)} lng=${"%.5f".format(lng)} poi=${poiName ?: "-"}")
                     emitEvent(
                         mapOf(
                             "type" to "map_tap",
@@ -143,6 +152,27 @@ class MainActivity : FlutterActivity() {
                     snapshotJob?.cancel()
                 }
             })
+    }
+
+    private fun getAppVersionName(): String {
+        return runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1.0"
+        }.getOrDefault("2.1.0")
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PERMISSIONS) {
+            val granted = grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            StrideLogger.info("PERM", "Permission dialog result: granted=$granted")
+            if (granted) {
+                emitEvent(mapOf("type" to "permissions_granted"))
+            }
+        }
     }
 
     override fun onResume() {
@@ -176,7 +206,7 @@ class MainActivity : FlutterActivity() {
         snapshotJob?.cancel()
         snapshotJob = scope.launch {
             SimulationController.snapshot.collectLatest { snap ->
-                mapPlatformView?.renderOverlays(snap)
+                mapPlatformView?.renderLiveOverlay(snap)
                 emitEvent(
                     mapOf(
                         "type" to "snapshot",
@@ -563,6 +593,63 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(ok)
             }
+            "getAppInfo" -> {
+                result.success(
+                    mapOf(
+                        "versionName" to getAppVersionName(),
+                        "repoUrl" to GithubUpdater.REPO_URL,
+                        "abi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+                    )
+                )
+            }
+            "openUrl" -> {
+                val url = call.argument<String>("url") ?: GithubUpdater.REPO_URL
+                val ok = runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    true
+                }.getOrDefault(false)
+                result.success(ok)
+            }
+            "checkGithubUpdate" -> {
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val info = GithubUpdater.checkLatestRelease(getAppVersionName())
+                        withContext(Dispatchers.Main) { result.success(info.toMap()) }
+                    } catch (t: Throwable) {
+                        StrideLogger.error("UPDATE", "Check update failed", t)
+                        withContext(Dispatchers.Main) {
+                            result.error("UPDATE_ERR", t.message ?: "检查更新失败", null)
+                        }
+                    }
+                }
+            }
+            "downloadAndInstallUpdate" -> {
+                val url = call.argument<String>("url").orEmpty()
+                if (url.isBlank()) {
+                    result.error("UPDATE_ERR", "下载地址为空", null)
+                    return
+                }
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        GithubUpdater.downloadAndInstall(this@MainActivity, url) { done, total, pct ->
+                            emitEvent(
+                                mapOf(
+                                    "type" to "update_progress",
+                                    "downloadedBytes" to done,
+                                    "totalBytes" to total,
+                                    "percent" to pct
+                                )
+                            )
+                        }
+                        withContext(Dispatchers.Main) { result.success(true) }
+                    } catch (t: Throwable) {
+                        StrideLogger.error("UPDATE", "Download/install failed", t)
+                        withContext(Dispatchers.Main) {
+                            result.error("UPDATE_ERR", t.message ?: "下载更新失败", null)
+                        }
+                    }
+                }
+            }
             else -> result.notImplemented()
         }
     }
@@ -646,49 +733,128 @@ class MainActivity : FlutterActivity() {
 
     private fun locateOnce(result: MethodChannel.Result) {
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            StrideLogger.warn("LOC", "locateMe skipped: location permission not granted yet")
             requestRuntimePermissions()
             result.success(null)
             return
         }
+
+        StrideLogger.info("LOC", "Starting real location fix (Baidu + System fallback)")
+        var replied = false
+
+        fun deliverLocation(bdLat: Double, bdLng: Double, address: String, city: String, source: String) {
+            if (replied) return
+            replied = true
+            if (city.isNotBlank()) currentCity = city
+            StrideLogger.info("LOC", "Fix success [$source]: bdLat=${"%.5f".format(bdLat)}, bdLng=${"%.5f".format(bdLng)}, addr=$address")
+            mainHandler.post {
+                mapPlatformView?.moveCamera(bdLat, bdLng, 16.5f)
+                result.success(
+                    mapOf(
+                        "lat" to bdLat,
+                        "lng" to bdLng,
+                        "address" to address,
+                        "city" to currentCity
+                    )
+                )
+            }
+            runCatching { locationClient?.stop() }
+        }
+
+        fun fallbackToSystemLocation() {
+            if (replied) return
+            try {
+                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val providers = listOf(
+                    LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER
+                )
+                var bestLoc: android.location.Location? = null
+                for (p in providers) {
+                    val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+                    if (bestLoc == null || l.time > bestLoc.time) {
+                        bestLoc = l
+                    }
+                }
+                if (bestLoc != null && (bestLoc.latitude != 0.0 || bestLoc.longitude != 0.0)) {
+                    val bd = CoordinateConverter.wgs84ToBd09(bestLoc.latitude, bestLoc.longitude)
+                    deliverLocation(bd.lat, bd.lng, "当前位置 (系统定位)", currentCity, "System:${bestLoc.provider}")
+                    return
+                }
+                StrideLogger.warn("LOC", "System LocationManager also has no lastKnownLocation")
+            } catch (t: Throwable) {
+                StrideLogger.error("LOC", "System fallback failed", t)
+            }
+            if (!replied) {
+                replied = true
+                runCatching { locationClient?.stop() }
+                mainHandler.post { result.success(null) }
+            }
+        }
+
+        // Timeout guard: if Baidu doesn't return a valid fix within 4.5s, fall back to system LocationManager
+        mainHandler.postDelayed({
+            if (!replied) {
+                StrideLogger.warn("LOC", "Baidu LocationClient timed out after 4.5s, trying system fallback")
+                fallbackToSystemLocation()
+            }
+        }, 4500L)
+
         try {
             locationClient?.stop()
-            var replied = false
             locationClient = LocationClient(applicationContext).apply {
                 locOption = LocationClientOption().apply {
                     setCoorType("bd09ll")
                     setIsNeedAddress(true)
-                    setScanSpan(0)
+                    setScanSpan(1000)
+                    setOpenGnss(true)
                     setLocationMode(LocationClientOption.LocationMode.Hight_Accuracy)
                 }
                 registerLocationListener(object : BDAbstractLocationListener() {
                     override fun onReceiveLocation(loc: BDLocation?) {
                         if (replied) return
-                        replied = true
-                        if (loc != null && loc.latitude != 0.0 && loc.latitude != 4.9E-324) {
-                            loc.city?.takeIf { it.isNotBlank() }?.let { currentCity = it }
-                            mapPlatformView?.moveCamera(loc.latitude, loc.longitude, 16.5f)
-                            mainHandler.post {
-                                result.success(
-                                    mapOf(
-                                        "lat" to loc.latitude,
-                                        "lng" to loc.longitude,
-                                        "address" to (loc.addrStr ?: "当前位置"),
-                                        "city" to (loc.city ?: currentCity)
-                                    )
-                                )
-                            }
-                        } else {
-                            mainHandler.post { result.success(null) }
+                        if (loc == null) {
+                            StrideLogger.warn("LOC", "Baidu callback: null location")
+                            return
                         }
-                        stop()
+                        val validType = loc.locType == BDLocation.TypeGpsLocation ||
+                            loc.locType == BDLocation.TypeNetWorkLocation ||
+                            loc.locType == BDLocation.TypeOffLineLocation
+                        val validCoord = loc.latitude != 0.0 &&
+                            loc.longitude != 0.0 &&
+                            loc.latitude != 4.9E-324 &&
+                            loc.longitude != 4.9E-324 &&
+                            !loc.latitude.isNaN() &&
+                            !loc.longitude.isNaN()
+
+                        StrideLogger.info(
+                            "LOC",
+                            "Baidu callback: locType=${loc.locType} (${loc.locTypeDescription ?: ""}) lat=${loc.latitude} lng=${loc.longitude}"
+                        )
+                        if (validType && validCoord) {
+                            deliverLocation(
+                                loc.latitude,
+                                loc.longitude,
+                                loc.addrStr ?: "当前位置",
+                                loc.city ?: currentCity,
+                                "Baidu:${loc.locType}"
+                            )
+                        } else if (loc.locType == 505 || loc.locType == 62 || loc.locType == 63) {
+                            // Immediate fallback on AK/network/GPS failure
+                            fallbackToSystemLocation()
+                        }
                     }
                 })
                 start()
             }
-        } catch (_: Throwable) {
-            result.success(null)
+        } catch (t: Throwable) {
+            StrideLogger.error("LOC", "Baidu LocationClient start failed", t)
+            fallbackToSystemLocation()
         }
     }
 

@@ -8,10 +8,11 @@ class SettingsPage extends StatefulWidget {
   final SimSnapshot snapshot;
   final RootStatus rootStatus;
   final bool batteryWhitelisted;
+  final int updateProgressPercent;
   final ThemeMode themeMode;
   final Color seedColor;
   final ValueChanged<SimConfig> onConfigChanged;
-  final VoidCallback onRefreshRoot;
+  final Future<RootStatus> Function() onRefreshRoot;
   final VoidCallback onRefreshBattery;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final ValueChanged<Color> onSeedColorChanged;
@@ -22,6 +23,7 @@ class SettingsPage extends StatefulWidget {
     required this.snapshot,
     required this.rootStatus,
     required this.batteryWhitelisted,
+    required this.updateProgressPercent,
     required this.themeMode,
     required this.seedColor,
     required this.onConfigChanged,
@@ -37,7 +39,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   static const List<Color> _accentColors = [
-    Color(0xFF2563EB), // Blue (FlClash default)
+    Color(0xFF2563EB), // Blue
     Color(0xFF0D9488), // Teal
     Color(0xFF7C3AED), // Purple
     Color(0xFF059669), // Emerald
@@ -47,11 +49,27 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _logPreview = '';
   bool _loadingLogs = false;
+  String _versionName = '2.1.0';
+  String _repoUrl = 'https://github.com/Inkyiyo/Stride';
+  String _deviceAbi = 'arm64-v8a';
+  bool _checkingUpdate = false;
+  bool _downloadingUpdate = false;
 
   @override
   void initState() {
     super.initState();
     _loadLogs();
+    _loadAppInfo();
+  }
+
+  Future<void> _loadAppInfo() async {
+    final info = await StrideBridge.getAppInfo();
+    if (!mounted) return;
+    setState(() {
+      _versionName = info['versionName'] ?? '2.1.0';
+      _repoUrl = info['repoUrl'] ?? 'https://github.com/Inkyiyo/Stride';
+      _deviceAbi = info['abi'] ?? 'arm64-v8a';
+    });
   }
 
   Future<void> _loadLogs() async {
@@ -62,6 +80,105 @@ class _SettingsPageState extends State<SettingsPage> {
       _logPreview = text;
       _loadingLogs = false;
     });
+  }
+
+  Future<void> _handleSelectRootMode() async {
+    final status = await widget.onRefreshRoot();
+    if (!mounted) return;
+    if (!status.rootGranted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.gpp_bad_rounded, color: Colors.orange, size: 36),
+          title: const Text('未检测到 Root 权限'),
+          content: Text(
+            status.hasSu
+                ? '检测到设备存在 su 文件，但 Stride 未获得 Root 授权（uid=0）。\n\n请在 Magisk / KernelSU 中为 Stride 授予超级用户权限后再开启 ROOT 模式。'
+                : '当前设备未 Root，无法启用 ROOT / LSPosed 模式及步频传感器注入。\n\n你可以继续使用免 Root 的「NOROOT 模拟位置」模式。',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    widget.onConfigChanged(widget.config.copyWith(runMode: RunModeType.root));
+  }
+
+  Future<void> _checkGithubUpdate() async {
+    setState(() => _checkingUpdate = true);
+    try {
+      final info = await StrideBridge.checkGithubUpdate();
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+
+      final hasUpdate = (info['hasUpdate'] as bool?) ?? false;
+      final latestTag = info['latestTag']?.toString() ?? '';
+      final releaseNotes = info['releaseNotes']?.toString() ?? '';
+      final assetName = info['assetName']?.toString() ?? '';
+      final downloadUrl = info['downloadUrl']?.toString() ?? '';
+      final sizeBytes = (info['assetSizeBytes'] as num?)?.toInt() ?? 0;
+      final sizeMb = sizeBytes > 0 ? '${(sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB' : '';
+
+      if (!hasUpdate) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('当前已是最新版本 (v$_versionName，GitHub 最新 $latestTag)')),
+        );
+        return;
+      }
+
+      final startDownload = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('发现新版本 $latestTag'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('匹配当前设备 ($_deviceAbi)：$assetName ${sizeMb.isNotEmpty ? '($sizeMb)' : ''}'),
+                const SizedBox(height: 10),
+                if (releaseNotes.isNotEmpty)
+                  Text(releaseNotes, style: const TextStyle(fontSize: 12.5, height: 1.5)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('稍后')),
+            FilledButton.icon(
+              onPressed: downloadUrl.isNotEmpty ? () => Navigator.pop(ctx, true) : null,
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text('立即下载更新'),
+            ),
+          ],
+        ),
+      );
+
+      if (startDownload == true && downloadUrl.isNotEmpty) {
+        setState(() => _downloadingUpdate = true);
+        try {
+          await StrideBridge.downloadAndInstallUpdate(downloadUrl);
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('下载失败：$e')),
+            );
+          }
+        } finally {
+          if (mounted) setState(() => _downloadingUpdate = false);
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('检查更新失败：$e')),
+      );
+    }
   }
 
   @override
@@ -186,9 +303,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 groupValue: widget.config.runMode,
                 title: const Text('ROOT / LSPosed 模式', style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text('支持隐藏 Mock 标记并向目标 App 注入模拟步频', style: TextStyle(fontSize: 12)),
-                onChanged: (v) {
-                  if (v != null) widget.onConfigChanged(widget.config.copyWith(runMode: v));
-                },
+                onChanged: (_) => _handleSelectRootMode(),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
@@ -204,6 +319,78 @@ class _SettingsPageState extends State<SettingsPage> {
                       onPressed: () => StrideBridge.openDeveloperOptions(),
                       icon: const Icon(Icons.developer_mode_rounded, size: 18),
                       label: const Text('开发者选项'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // GitHub Repository & In-App Updater Card
+          _GroupCard(
+            title: '关于与 GitHub 在线更新',
+            children: [
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: cs.primaryContainer,
+                  child: Icon(Icons.code_rounded, color: cs.onPrimaryContainer, size: 20),
+                ),
+                title: Text('Stride v$_versionName ($_deviceAbi)',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                subtitle: Text(_repoUrl, style: TextStyle(fontSize: 12, color: cs.primary)),
+                trailing: IconButton(
+                  tooltip: '复制仓库地址',
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: _repoUrl));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('已复制 GitHub 项目地址')),
+                    );
+                  },
+                ),
+                onTap: () => StrideBridge.openUrl(_repoUrl),
+              ),
+              if (_downloadingUpdate)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LinearProgressIndicator(
+                        value: widget.updateProgressPercent > 0
+                            ? widget.updateProgressPercent / 100.0
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '正在从 GitHub 下载安装包... ${widget.updateProgressPercent}%',
+                        style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Row(
+                  children: [
+                    FilledButton.icon(
+                      onPressed: (_checkingUpdate || _downloadingUpdate) ? null : _checkGithubUpdate,
+                      icon: _checkingUpdate
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.system_update_rounded, size: 18),
+                      label: Text(_checkingUpdate ? '检查中...' : '检查更新'),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => StrideBridge.openUrl(_repoUrl),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: const Text('打开 GitHub'),
                     ),
                   ],
                 ),
@@ -344,7 +531,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Container(
                 margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                 padding: const EdgeInsets.all(10),
-                height: 150,
+                height: 170,
                 width: double.infinity,
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
@@ -364,23 +551,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                       ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Quick Start Guide Card
-          _GroupCard(
-            title: '快速上手指南',
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                child: Text(
-                  '1. NOROOT 模式：点击上方「开发者选项」→「选择模拟位置信息应用」→ 选中 Stride。\n'
-                  '2. 模拟路线：在地图页切换顶部「路线模拟」，依次点击地图标点，可使用「步行贴路」自动沿道路生成轨迹，点右下角调参设置速度浮动与随机偏移。\n'
-                  '3. ROOT 步频：在 LSPosed 启用 Stride 并勾选系统框架与目标 App，重启目标 App 后切换为 ROOT 模式并开启模拟步频。',
-                  style: TextStyle(fontSize: 12.5, height: 1.6, color: cs.onSurfaceVariant),
-                ),
               ),
             ],
           ),

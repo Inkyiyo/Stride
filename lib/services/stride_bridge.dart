@@ -204,4 +204,26 @@ class StrideBridge {
   static Future<bool> requestIgnoreBatteryOptimizations() async {
     return (await _method.invokeMethod<bool>('requestIgnoreBatteryOptimizations')) ?? false;
   }
+
+  static Future<Map<String, String>> getAppInfo() async {
+    final res = await _method.invokeMethod<Map<dynamic, dynamic>>('getAppInfo');
+    return {
+      'versionName': res?['versionName']?.toString() ?? '2.1.0',
+      'repoUrl': res?['repoUrl']?.toString() ?? 'https://github.com/Inkyiyo/Stride',
+      'abi': res?['abi']?.toString() ?? 'arm64-v8a',
+    };
+  }
+
+  static Future<bool> openUrl(String url) async {
+    return (await _method.invokeMethod<bool>('openUrl', {'url': url})) ?? false;
+  }
+
+  static Future<Map<dynamic, dynamic>> checkGithubUpdate() async {
+    final res = await _method.invokeMethod<Map<dynamic, dynamic>>('checkGithubUpdate');
+    return res ?? {};
+  }
+
+  static Future<bool> downloadAndInstallUpdate(String url) async {
+    return (await _method.invokeMethod<bool>('downloadAndInstallUpdate', {'url': url})) ?? false;
+  }
 }

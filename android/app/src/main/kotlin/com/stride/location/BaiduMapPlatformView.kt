@@ -11,7 +11,10 @@ import com.baidu.mapapi.map.BitmapDescriptor
 import com.baidu.mapapi.map.BitmapDescriptorFactory
 import com.baidu.mapapi.map.MapPoi
 import com.baidu.mapapi.map.MapStatusUpdateFactory
+import com.baidu.mapapi.map.Marker
 import com.baidu.mapapi.map.MarkerOptions
+import com.baidu.mapapi.map.Overlay
+import com.baidu.mapapi.map.Polyline
 import com.baidu.mapapi.map.PolylineOptions
 import com.baidu.mapapi.map.TextureMapView
 import com.baidu.mapapi.model.LatLng
@@ -48,12 +51,11 @@ class BaiduMapPlatformView(
     private var singlePoint: GeoPoint = GeoPoint(39.90923, 116.397428)
     private var routeWaypoints: List<GeoPoint> = emptyList()
 
-    private val singlePinDescriptor: BitmapDescriptor by lazy {
-        createCircleMarker(Color.parseColor("#2563EB"), "定")
-    }
-    private val liveDotDescriptor: BitmapDescriptor by lazy {
-        createCircleMarker(Color.parseColor("#F97316"), "●")
-    }
+    private val markerCache = HashMap<String, BitmapDescriptor>()
+    private val staticOverlays = mutableListOf<Overlay>()
+    private var liveMarker: Marker? = null
+    private var trailPolyline: Polyline? = null
+    private var lastTrailSize = 0
 
     init {
         mapView.showZoomControls(false)
@@ -70,12 +72,15 @@ class BaiduMapPlatformView(
                 onMapTapped(poi.position.latitude, poi.position.longitude, poi.name)
             }
         })
-        renderOverlays(SimulationController.snapshot.value)
+        rebuildStaticOverlays()
+        renderLiveOverlay(SimulationController.snapshot.value)
     }
 
     override fun getView(): View = mapView
 
     override fun dispose() {
+        markerCache.values.forEach { runCatching { it.recycle() } }
+        markerCache.clear()
         runCatching { mapView.onDestroy() }
     }
 
@@ -104,28 +109,32 @@ class BaiduMapPlatformView(
         currentMode = mode
         singlePoint = single
         routeWaypoints = waypoints
-        renderOverlays(SimulationController.snapshot.value)
+        rebuildStaticOverlays()
+        renderLiveOverlay(SimulationController.snapshot.value)
     }
 
-    fun renderOverlays(snap: SimulationSnapshot) {
-        baiduMap.clear()
+    private fun rebuildStaticOverlays() {
+        staticOverlays.forEach { runCatching { it.remove() } }
+        staticOverlays.clear()
 
         if (currentMode == SimulationMode.SINGLE_POINT) {
-            baiduMap.addOverlay(
+            val ov = baiduMap.addOverlay(
                 MarkerOptions()
                     .position(LatLng(singlePoint.lat, singlePoint.lng))
-                    .icon(singlePinDescriptor)
+                    .icon(getCachedMarker(Color.parseColor("#2563EB"), "定"))
                     .anchor(0.5f, 0.5f)
             )
+            if (ov != null) staticOverlays.add(ov)
         } else {
             if (routeWaypoints.size >= 2) {
                 val latLngs = routeWaypoints.map { LatLng(it.lat, it.lng) }
-                baiduMap.addOverlay(
+                val line = baiduMap.addOverlay(
                     PolylineOptions()
                         .width(10f)
                         .color(Color.parseColor("#2563EB"))
                         .points(latLngs)
                 )
+                if (line != null) staticOverlays.add(line)
             }
             if (routeWaypoints.isNotEmpty()) {
                 val step = (routeWaypoints.size / 14).coerceAtLeast(1)
@@ -142,66 +151,92 @@ class BaiduMapPlatformView(
                             routeWaypoints.lastIndex -> Color.parseColor("#DC2626")
                             else -> Color.parseColor("#2563EB")
                         }
-                        baiduMap.addOverlay(
+                        val ov = baiduMap.addOverlay(
                             MarkerOptions()
                                 .position(LatLng(p.lat, p.lng))
-                                .icon(createCircleMarker(color, label))
+                                .icon(getCachedMarker(color, label))
                                 .anchor(0.5f, 0.5f)
                         )
+                        if (ov != null) staticOverlays.add(ov)
                     }
                 }
             }
         }
+    }
 
-        // Actual simulated trail (orange) showing random lateral drift
+    /**
+     * Fast incremental update for live simulated dot & trail without clearing static overlays.
+     */
+    fun renderLiveOverlay(snap: SimulationSnapshot) {
         val trail = SimulationController.actualTrail.value
-        if (trail.size >= 2) {
-            val trailPts = trail.map { LatLng(it.lat, it.lng) }
-            baiduMap.addOverlay(
-                PolylineOptions()
-                    .width(7f)
-                    .color(Color.parseColor("#F97316"))
-                    .points(trailPts)
-            )
+        if (trail.size < 2) {
+            trailPolyline?.remove()
+            trailPolyline = null
+            lastTrailSize = 0
+        } else if (trail.size != lastTrailSize) {
+            lastTrailSize = trail.size
+            val pts = trail.map { LatLng(it.lat, it.lng) }
+            val existing = trailPolyline
+            if (existing != null) {
+                existing.points = pts
+            } else {
+                trailPolyline = baiduMap.addOverlay(
+                    PolylineOptions()
+                        .width(7f)
+                        .color(Color.parseColor("#F97316"))
+                        .points(pts)
+                ) as? Polyline
+            }
         }
 
-        // Live simulated dot
         if (snap.isRunning) {
-            baiduMap.addOverlay(
-                MarkerOptions()
-                    .position(LatLng(snap.currentBdLat, snap.currentBdLng))
-                    .icon(liveDotDescriptor)
-                    .anchor(0.5f, 0.5f)
-                    .zIndex(99)
-            )
+            val pos = LatLng(snap.currentBdLat, snap.currentBdLng)
+            val existing = liveMarker
+            if (existing != null) {
+                existing.position = pos
+            } else {
+                liveMarker = baiduMap.addOverlay(
+                    MarkerOptions()
+                        .position(pos)
+                        .icon(getCachedMarker(Color.parseColor("#F97316"), "●"))
+                        .anchor(0.5f, 0.5f)
+                        .zIndex(99)
+                ) as? Marker
+            }
+        } else {
+            liveMarker?.remove()
+            liveMarker = null
         }
     }
 
-    private fun createCircleMarker(bgColor: Int, label: String): BitmapDescriptor {
-        val density = context.resources.displayMetrics.density
-        val size = (28 * density).toInt()
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val r = size / 2f
+    private fun getCachedMarker(bgColor: Int, label: String): BitmapDescriptor {
+        val key = "$bgColor:$label"
+        return markerCache.getOrPut(key) {
+            val density = context.resources.displayMetrics.density
+            val size = (28 * density).toInt()
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val r = size / 2f
 
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f * density
-        }
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 11f * density
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = true
-        }
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = 2.5f * density
+            }
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 11f * density
+                textAlign = Paint.Align.CENTER
+                isFakeBoldText = true
+            }
 
-        canvas.drawCircle(r, r, r - 2f * density, fillPaint)
-        canvas.drawCircle(r, r, r - 2f * density, borderPaint)
-        val fm = textPaint.fontMetrics
-        val baseline = r - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(label, r, baseline, textPaint)
-        return BitmapDescriptorFactory.fromBitmap(bmp)
+            canvas.drawCircle(r, r, r - 2f * density, fillPaint)
+            canvas.drawCircle(r, r, r - 2f * density, borderPaint)
+            val fm = textPaint.fontMetrics
+            val baseline = r - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(label, r, baseline, textPaint)
+            BitmapDescriptorFactory.fromBitmap(bmp)
+        }
     }
 }
