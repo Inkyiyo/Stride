@@ -1,0 +1,274 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.stride.location"
+4    android:versionCode="1"
+5    android:versionName="1.0.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="26"
+9        android:targetSdkVersion="35" />
+10
+11    <!-- Location & Mock Location -->
+12    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+12-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:6:5-79
+12-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:6:22-76
+13    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+13-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:7:5-81
+13-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:7:22-78
+14    <uses-permission android:name="android.permission.ACCESS_MOCK_LOCATION" />
+14-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:8:5-9:60
+14-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:8:22-76
+15
+16    <!-- Foreground Service (Android 14+ location type) -->
+17    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+17-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:12:5-77
+17-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:12:22-74
+18    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+18-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:13:5-86
+18-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:13:22-83
+19    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+19-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:14:5-77
+19-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:14:22-74
+20    <uses-permission android:name="android.permission.WAKE_LOCK" />
+20-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:15:5-68
+20-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:15:22-65
+21
+22    <!-- Floating Joystick Overlay -->
+23    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+23-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:18:5-78
+23-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:18:22-75
+24
+25    <!-- Network & Baidu Map SDK -->
+26    <uses-permission android:name="android.permission.INTERNET" />
+26-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:21:5-67
+26-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:21:22-64
+27    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+27-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:22:5-79
+27-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:22:22-76
+28    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+28-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:23:5-76
+28-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:23:22-73
+29    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+29-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:24:5-76
+29-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:24:22-73
+30
+31    <!-- Activity recognition for step counter reading -->
+32    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+32-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:27:5-79
+32-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:27:22-76
+33
+34    <permission
+34-->[androidx.core:core:1.13.1] /home/antigravity/.gradle/caches/8.8/transforms/f1f542e5d5b516d72e66608d9e0cfe14/transformed/core-1.13.1/AndroidManifest.xml:22:5-24:47
+35        android:name="com.stride.location.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+35-->[androidx.core:core:1.13.1] /home/antigravity/.gradle/caches/8.8/transforms/f1f542e5d5b516d72e66608d9e0cfe14/transformed/core-1.13.1/AndroidManifest.xml:23:9-81
+36        android:protectionLevel="signature" />
+36-->[androidx.core:core:1.13.1] /home/antigravity/.gradle/caches/8.8/transforms/f1f542e5d5b516d72e66608d9e0cfe14/transformed/core-1.13.1/AndroidManifest.xml:24:9-44
+37
+38    <uses-permission android:name="com.stride.location.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+38-->[androidx.core:core:1.13.1] /home/antigravity/.gradle/caches/8.8/transforms/f1f542e5d5b516d72e66608d9e0cfe14/transformed/core-1.13.1/AndroidManifest.xml:26:5-97
+38-->[androidx.core:core:1.13.1] /home/antigravity/.gradle/caches/8.8/transforms/f1f542e5d5b516d72e66608d9e0cfe14/transformed/core-1.13.1/AndroidManifest.xml:26:22-94
+39
+40    <application
+40-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:29:5-98:19
+41        android:name="com.stride.location.StrideApplication"
+41-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:30:9-42
+42        android:allowBackup="true"
+42-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:31:9-35
+43        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+43-->[androidx.core:core:1.13.1] /home/antigravity/.gradle/caches/8.8/transforms/f1f542e5d5b516d72e66608d9e0cfe14/transformed/core-1.13.1/AndroidManifest.xml:28:18-86
+44        android:debuggable="true"
+45        android:extractNativeLibs="false"
+46        android:icon="@mipmap/ic_launcher"
+46-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:32:9-43
+47        android:label="@string/app_name"
+47-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:33:9-41
+48        android:roundIcon="@mipmap/ic_launcher_round"
+48-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:34:9-54
+49        android:supportsRtl="true"
+49-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:35:9-35
+50        android:theme="@style/Theme.Stride"
+50-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:36:9-44
+51        android:usesCleartextTraffic="true" >
+51-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:37:9-44
+52
+53        <!-- Baidu Map API Key -->
+54        <meta-data
+55            android:name="com.baidu.lbsapi.API_KEY"
+55-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:41:13-52
+56            android:value="zJlt072Taj8ERj2LehGymm0CEE46hMZr" />
+56-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:42:13-44
+57
+58        <!-- Xposed / LSPosed Module Metadata -->
+59        <meta-data
+59-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:45:9-47:36
+60            android:name="xposedmodule"
+60-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:46:13-40
+61            android:value="true" />
+61-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:47:13-33
+62        <meta-data
+62-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:48:9-50:76
+63            android:name="xposeddescription"
+63-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:49:13-45
+64            android:value="Stride ROOT模式位置与步频模拟模块（支持位置隐藏Mock标记与步频传感器注入）" />
+64-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:50:13-73
+65        <meta-data
+65-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:51:9-53:34
+66            android:name="xposedminversion"
+66-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:52:13-44
+67            android:value="82" />
+67-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:53:13-31
+68        <meta-data
+68-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:54:9-56:54
+69            android:name="xposedscope"
+69-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:55:13-39
+70            android:resource="@array/xposed_scope" />
+70-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:56:13-51
+71
+72        <!-- Main Map & Control Activity -->
+73        <activity
+73-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:59:9-69:20
+74            android:name="com.stride.location.ui.MainActivity"
+74-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:60:13-44
+75            android:exported="true"
+75-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:61:13-36
+76            android:launchMode="singleTop"
+76-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:62:13-43
+77            android:screenOrientation="portrait"
+77-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:63:13-49
+78            android:windowSoftInputMode="adjustPan" >
+78-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:64:13-52
+79            <intent-filter>
+79-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:65:13-68:29
+80                <action android:name="android.intent.action.MAIN" />
+80-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:66:17-69
+80-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:66:25-66
+81
+82                <category android:name="android.intent.category.LAUNCHER" />
+82-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:67:17-77
+82-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:67:27-74
+83            </intent-filter>
+84        </activity>
+85
+86        <!-- Saved Routes & Playback Management -->
+87        <activity
+87-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:72:9-76:52
+88            android:name="com.stride.location.ui.SavedRoutesActivity"
+88-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:73:13-51
+89            android:exported="false"
+89-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:74:13-37
+90            android:label="@string/saved_routes_title"
+90-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:75:13-55
+91            android:screenOrientation="portrait" />
+91-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:76:13-49
+92
+93        <!-- Settings & ROOT/LSPosed Diagnostics -->
+94        <activity
+94-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:79:9-83:52
+95            android:name="com.stride.location.ui.SettingsActivity"
+95-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:80:13-48
+96            android:exported="false"
+96-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:81:13-37
+97            android:label="@string/settings_title"
+97-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:82:13-51
+98            android:screenOrientation="portrait" />
+98-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:83:13-49
+99
+100        <!-- Core Mock Location & Route Playback Foreground Service -->
+101        <service
+101-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:86:9-90:56
+102            android:name="com.stride.location.service.MockLocationService"
+102-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:87:13-56
+103            android:enabled="true"
+103-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:88:13-35
+104            android:exported="false"
+104-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:89:13-37
+105            android:foregroundServiceType="location" />
+105-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:90:13-53
+106
+107        <!-- Baidu Location SDK Service -->
+108        <service
+108-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:93:9-96:41
+109            android:name="com.baidu.location.f"
+109-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:94:13-48
+110            android:enabled="true"
+110-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:95:13-35
+111            android:process=":remote" />
+111-->/home/antigravity/Stride/app/src/main/AndroidManifest.xml:96:13-38
+112
+113        <provider
+113-->[androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.8/transforms/2cf150ff40d30312d6ca53a690e03229/transformed/emoji2-1.3.0/AndroidManifest.xml:24:9-32:20
+114            android:name="androidx.startup.InitializationProvider"
+114-->[androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.8/transforms/2cf150ff40d30312d6ca53a690e03229/transformed/emoji2-1.3.0/AndroidManifest.xml:25:13-67
+115            android:authorities="com.stride.location.androidx-startup"
+115-->[androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.8/transforms/2cf150ff40d30312d6ca53a690e03229/transformed/emoji2-1.3.0/AndroidManifest.xml:26:13-68
+116            android:exported="false" >
+116-->[androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.8/transforms/2cf150ff40d30312d6ca53a690e03229/transformed/emoji2-1.3.0/AndroidManifest.xml:27:13-37
+117            <meta-data
+117-->[androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.8/transforms/2cf150ff40d30312d6ca53a690e03229/transformed/emoji2-1.3.0/AndroidManifest.xml:29:13-31:52
+118                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+118-->[androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.8/transforms/2cf150ff40d30312d6ca53a690e03229/transformed/emoji2-1.3.0/AndroidManifest.xml:30:17-75
+119                android:value="androidx.startup" />
+119-->[androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.8/transforms/2cf150ff40d30312d6ca53a690e03229/transformed/emoji2-1.3.0/AndroidManifest.xml:31:17-49
+120            <meta-data
+120-->[androidx.lifecycle:lifecycle-process:2.8.6] /home/antigravity/.gradle/caches/8.8/transforms/393ad82f502a859a12e7ef7a4041fa7f/transformed/lifecycle-process-2.8.6/AndroidManifest.xml:29:13-31:52
+121                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+121-->[androidx.lifecycle:lifecycle-process:2.8.6] /home/antigravity/.gradle/caches/8.8/transforms/393ad82f502a859a12e7ef7a4041fa7f/transformed/lifecycle-process-2.8.6/AndroidManifest.xml:30:17-78
+122                android:value="androidx.startup" />
+122-->[androidx.lifecycle:lifecycle-process:2.8.6] /home/antigravity/.gradle/caches/8.8/transforms/393ad82f502a859a12e7ef7a4041fa7f/transformed/lifecycle-process-2.8.6/AndroidManifest.xml:31:17-49
+123            <meta-data
+123-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:29:13-31:52
+124                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+124-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:30:17-85
+125                android:value="androidx.startup" />
+125-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:31:17-49
+126        </provider>
+127
+128        <service
+128-->[androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.8/transforms/1b92e6c087748709e85aeb7240f03689/transformed/room-runtime-2.6.1/AndroidManifest.xml:24:9-28:63
+129            android:name="androidx.room.MultiInstanceInvalidationService"
+129-->[androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.8/transforms/1b92e6c087748709e85aeb7240f03689/transformed/room-runtime-2.6.1/AndroidManifest.xml:25:13-74
+130            android:directBootAware="true"
+130-->[androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.8/transforms/1b92e6c087748709e85aeb7240f03689/transformed/room-runtime-2.6.1/AndroidManifest.xml:26:13-43
+131            android:exported="false" />
+131-->[androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.8/transforms/1b92e6c087748709e85aeb7240f03689/transformed/room-runtime-2.6.1/AndroidManifest.xml:27:13-37
+132
+133        <receiver
+133-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:34:9-52:20
+134            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+134-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:35:13-76
+135            android:directBootAware="false"
+135-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:36:13-44
+136            android:enabled="true"
+136-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:37:13-35
+137            android:exported="true"
+137-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:38:13-36
+138            android:permission="android.permission.DUMP" >
+138-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:39:13-57
+139            <intent-filter>
+139-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:40:13-42:29
+140                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+140-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:41:17-91
+140-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:41:25-88
+141            </intent-filter>
+142            <intent-filter>
+142-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:43:13-45:29
+143                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+143-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:44:17-85
+143-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:44:25-82
+144            </intent-filter>
+145            <intent-filter>
+145-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:46:13-48:29
+146                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+146-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:47:17-88
+146-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:47:25-85
+147            </intent-filter>
+148            <intent-filter>
+148-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:49:13-51:29
+149                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+149-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:50:17-95
+149-->[androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.8/transforms/9defccb01c06838eaf6c6ba7fd469a69/transformed/profileinstaller-1.3.1/AndroidManifest.xml:50:25-92
+150            </intent-filter>
+151        </receiver>
+152    </application>
+153
+154</manifest>

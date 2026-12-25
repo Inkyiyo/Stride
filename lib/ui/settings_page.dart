@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/stride_models.dart';
 import '../services/stride_bridge.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   final SimConfig config;
   final SimSnapshot snapshot;
   final RootStatus rootStatus;
+  final bool batteryWhitelisted;
   final ThemeMode themeMode;
   final Color seedColor;
   final ValueChanged<SimConfig> onConfigChanged;
   final VoidCallback onRefreshRoot;
+  final VoidCallback onRefreshBattery;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final ValueChanged<Color> onSeedColorChanged;
 
@@ -18,14 +21,21 @@ class SettingsPage extends StatelessWidget {
     required this.config,
     required this.snapshot,
     required this.rootStatus,
+    required this.batteryWhitelisted,
     required this.themeMode,
     required this.seedColor,
     required this.onConfigChanged,
     required this.onRefreshRoot,
+    required this.onRefreshBattery,
     required this.onThemeModeChanged,
     required this.onSeedColorChanged,
   });
 
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
   static const List<Color> _accentColors = [
     Color(0xFF2563EB), // Blue (FlClash default)
     Color(0xFF0D9488), // Teal
@@ -35,16 +45,36 @@ class SettingsPage extends StatelessWidget {
     Color(0xFFDB2777), // Pink
   ];
 
+  String _logPreview = '';
+  bool _loadingLogs = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLogs();
+  }
+
+  Future<void> _loadLogs() async {
+    setState(() => _loadingLogs = true);
+    final text = await StrideBridge.getLogs();
+    if (!mounted) return;
+    setState(() {
+      _logPreview = text;
+      _loadingLogs = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final bottomClearance = MediaQuery.of(context).padding.bottom + 96.0;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('设置与环境', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
+        padding: EdgeInsets.fromLTRB(14, 8, 14, bottomClearance),
         children: [
           // FlClash-style 2x2 Status Overview Grid
           Row(
@@ -53,8 +83,8 @@ class SettingsPage extends StatelessWidget {
                 child: _StatusTile(
                   icon: Icons.security_rounded,
                   label: '运行模式',
-                  value: config.runMode == RunModeType.root ? 'ROOT / LSPosed' : 'NOROOT 模式',
-                  highlight: config.runMode == RunModeType.root,
+                  value: widget.config.runMode == RunModeType.root ? 'ROOT / LSPosed' : 'NOROOT 模式',
+                  highlight: widget.config.runMode == RunModeType.root,
                 ),
               ),
               const SizedBox(width: 10),
@@ -62,10 +92,10 @@ class SettingsPage extends StatelessWidget {
                 child: _StatusTile(
                   icon: Icons.terminal_rounded,
                   label: 'Root 权限',
-                  value: rootStatus.rootGranted
+                  value: widget.rootStatus.rootGranted
                       ? '已授权 (uid=0)'
-                      : (rootStatus.hasSu ? '未授权' : '未检测到'),
-                  highlight: rootStatus.rootGranted,
+                      : (widget.rootStatus.hasSu ? '未授权' : '未检测到'),
+                  highlight: widget.rootStatus.rootGranted,
                 ),
               ),
             ],
@@ -77,22 +107,66 @@ class SettingsPage extends StatelessWidget {
                 child: _StatusTile(
                   icon: Icons.extension_rounded,
                   label: 'LSPosed 模块',
-                  value: rootStatus.xposedActive ? '已激活' : '未激活',
-                  highlight: rootStatus.xposedActive,
+                  value: widget.rootStatus.xposedActive ? '已激活' : '未激活',
+                  highlight: widget.rootStatus.xposedActive,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _StatusTile(
-                  icon: Icons.radar_rounded,
-                  label: '模拟状态',
-                  value: snapshot.isRunning ? '运行中' : '待机',
-                  highlight: snapshot.isRunning,
+                  icon: Icons.battery_charging_full_rounded,
+                  label: '后台保活白名单',
+                  value: widget.batteryWhitelisted ? '已开启保护' : '未加入白名单',
+                  highlight: widget.batteryWhitelisted,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
+
+          // Background Keep-Alive Card
+          _GroupCard(
+            title: '后台保活与防杀保护',
+            children: [
+              ListTile(
+                leading: Icon(
+                  widget.batteryWhitelisted ? Icons.verified_rounded : Icons.warning_amber_rounded,
+                  color: widget.batteryWhitelisted ? Colors.green : Colors.orange,
+                ),
+                title: Text(
+                  widget.batteryWhitelisted ? '已忽略电池优化（后台保活就绪）' : '建议加入系统电池优化白名单',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  '模拟运行时自动持有前台定位通知 + CPU 唤醒锁 (Partial WakeLock)，加入白名单可防止锁屏或切后台后轨迹中断。',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Row(
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        await StrideBridge.requestIgnoreBatteryOptimizations();
+                        await Future.delayed(const Duration(milliseconds: 500));
+                        widget.onRefreshBattery();
+                      },
+                      icon: const Icon(Icons.bolt_rounded, size: 18),
+                      label: Text(widget.batteryWhitelisted ? '重新检查白名单' : '一键开启后台保活'),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: widget.onRefreshBattery,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('刷新状态'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
 
           // Run Mode Card
           _GroupCard(
@@ -100,20 +174,20 @@ class SettingsPage extends StatelessWidget {
             children: [
               RadioListTile<RunModeType>(
                 value: RunModeType.noroot,
-                groupValue: config.runMode,
+                groupValue: widget.config.runMode,
                 title: const Text('NOROOT 模拟位置', style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text('免 Root，通过开发者选项模拟位置 API 注入', style: TextStyle(fontSize: 12)),
                 onChanged: (v) {
-                  if (v != null) onConfigChanged(config.copyWith(runMode: v));
+                  if (v != null) widget.onConfigChanged(widget.config.copyWith(runMode: v));
                 },
               ),
               RadioListTile<RunModeType>(
                 value: RunModeType.root,
-                groupValue: config.runMode,
+                groupValue: widget.config.runMode,
                 title: const Text('ROOT / LSPosed 模式', style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text('支持隐藏 Mock 标记并向目标 App 注入模拟步频', style: TextStyle(fontSize: 12)),
                 onChanged: (v) {
-                  if (v != null) onConfigChanged(config.copyWith(runMode: v));
+                  if (v != null) widget.onConfigChanged(widget.config.copyWith(runMode: v));
                 },
               ),
               Padding(
@@ -121,7 +195,7 @@ class SettingsPage extends StatelessWidget {
                 child: Row(
                   children: [
                     FilledButton.tonalIcon(
-                      onPressed: onRefreshRoot,
+                      onPressed: widget.onRefreshRoot,
                       icon: const Icon(Icons.refresh_rounded, size: 18),
                       label: const Text('检测 Root'),
                     ),
@@ -140,7 +214,7 @@ class SettingsPage extends StatelessWidget {
 
           // FlClash-style Appearance Card
           _GroupCard(
-            title: '外观与主题（FlClash 风格）',
+            title: '外观与毛玻璃主题',
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
@@ -150,8 +224,8 @@ class SettingsPage extends StatelessWidget {
                     ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
                     ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
                   ],
-                  selected: {themeMode},
-                  onSelectionChanged: (s) => onThemeModeChanged(s.first),
+                  selected: {widget.themeMode},
+                  onSelectionChanged: (s) => widget.onThemeModeChanged(s.first),
                 ),
               ),
               Padding(
@@ -159,9 +233,9 @@ class SettingsPage extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: _accentColors.map((c) {
-                    final selected = c.toARGB32() == seedColor.toARGB32();
+                    final selected = c.toARGB32() == widget.seedColor.toARGB32();
                     return GestureDetector(
-                      onTap: () => onSeedColorChanged(c),
+                      onTap: () => widget.onSeedColorChanged(c),
                       child: Container(
                         width: 34,
                         height: 34,
@@ -189,28 +263,107 @@ class SettingsPage extends StatelessWidget {
               SwitchListTile(
                 title: const Text('步频随模拟速度自动联动', style: TextStyle(fontSize: 14)),
                 subtitle: const Text('速度变快时步频同步升高，更贴近真实跑姿', style: TextStyle(fontSize: 12)),
-                value: config.linkCadenceToSpeed,
-                onChanged: (v) => onConfigChanged(config.copyWith(linkCadenceToSpeed: v)),
+                value: widget.config.linkCadenceToSpeed,
+                onChanged: (v) => widget.onConfigChanged(widget.config.copyWith(linkCadenceToSpeed: v)),
               ),
               ListTile(
-                title: Text('位置刷新间隔：${config.updateIntervalMs} ms', style: const TextStyle(fontSize: 14)),
+                title: Text('位置刷新间隔：${widget.config.updateIntervalMs} ms', style: const TextStyle(fontSize: 14)),
                 subtitle: Slider(
                   min: 200,
                   max: 2000,
                   divisions: 18,
-                  value: config.updateIntervalMs.toDouble().clamp(200, 2000),
-                  onChanged: (v) => onConfigChanged(config.copyWith(updateIntervalMs: v.round())),
+                  value: widget.config.updateIntervalMs.toDouble().clamp(200, 2000),
+                  onChanged: (v) => widget.onConfigChanged(widget.config.copyWith(updateIntervalMs: v.round())),
                 ),
               ),
               ListTile(
-                title: Text('模拟海拔高度：${config.altitudeMeters.round()} m', style: const TextStyle(fontSize: 14)),
+                title: Text('模拟海拔高度：${widget.config.altitudeMeters.round()} m', style: const TextStyle(fontSize: 14)),
                 subtitle: Slider(
                   min: 0,
                   max: 2000,
                   divisions: 40,
-                  value: config.altitudeMeters.clamp(0, 2000),
-                  onChanged: (v) => onConfigChanged(config.copyWith(altitudeMeters: v)),
+                  value: widget.config.altitudeMeters.clamp(0, 2000),
+                  onChanged: (v) => widget.onConfigChanged(widget.config.copyWith(altitudeMeters: v)),
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Diagnostics & Log Export Card
+          _GroupCard(
+            title: '运行日志与排查导出',
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () async {
+                        final ok = await StrideBridge.exportLogs();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(ok ? '日志已导出保存' : '已取消导出')),
+                        );
+                      },
+                      icon: const Icon(Icons.file_download_outlined, size: 18),
+                      label: const Text('导出日志'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        await _loadLogs();
+                        if (_logPreview.isNotEmpty) {
+                          await Clipboard.setData(ClipboardData(text: _logPreview));
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('已复制最近日志到剪贴板')),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('复制'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _loadLogs,
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('刷新'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await StrideBridge.clearLogs();
+                        await _loadLogs();
+                      },
+                      icon: Icon(Icons.delete_outline_rounded, size: 16, color: cs.error),
+                      label: Text('清空', style: TextStyle(color: cs.error)),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                padding: const EdgeInsets.all(10),
+                height: 150,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: _loadingLogs
+                    ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                    : SingleChildScrollView(
+                        reverse: true,
+                        child: SelectableText(
+                          _logPreview.isEmpty ? '暂无运行日志' : _logPreview,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 10.5,
+                            color: cs.onSurfaceVariant,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
               ),
             ],
           ),

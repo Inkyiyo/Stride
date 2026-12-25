@@ -1,0 +1,18 @@
+[
+    {
+        "merged": "com.stride.location.app-mergeReleaseResources-39:/layout/activity_main.xml",
+        "source": "com.stride.location.app-main-41:/layout/activity_main.xml"
+    },
+    {
+        "merged": "com.stride.location.app-mergeReleaseResources-39:/layout/activity_saved_routes.xml",
+        "source": "com.stride.location.app-main-41:/layout/activity_saved_routes.xml"
+    },
+    {
+        "merged": "com.stride.location.app-mergeReleaseResources-39:/layout/item_saved_route.xml",
+        "source": "com.stride.location.app-main-41:/layout/item_saved_route.xml"
+    },
+    {
+        "merged": "com.stride.location.app-mergeReleaseResources-39:/layout/activity_settings.xml",
+        "source": "com.stride.location.app-main-41:/layout/activity_settings.xml"
+    }
+]

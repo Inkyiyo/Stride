@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'models/stride_models.dart';
 import 'services/stride_bridge.dart';
+import 'ui/glass_widgets.dart';
 import 'ui/map_page.dart';
 import 'ui/routes_page.dart';
 import 'ui/settings_page.dart';
@@ -76,6 +77,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   SimConfig _config = const SimConfig();
   SimSnapshot _snapshot = const SimSnapshot();
   RootStatus _rootStatus = const RootStatus();
+  bool _batteryWhitelisted = false;
 
   GeoPoint _singlePoint = const GeoPoint(39.90923, 116.397428);
   GeoPoint _singleWgsPoint = const GeoPoint(39.9030, 116.3845);
@@ -105,11 +107,13 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     await StrideBridge.requestPermissions();
     final cfg = await StrideBridge.loadConfig();
     final root = await StrideBridge.checkRootStatus();
+    final battery = await StrideBridge.isIgnoringBatteryOptimizations();
     final routes = await StrideBridge.listRoutes();
     if (!mounted) return;
     setState(() {
       _config = cfg;
       _rootStatus = root;
+      _batteryWhitelisted = battery;
       _savedRoutes = routes;
     });
 
@@ -341,9 +345,17 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     if (mounted) setState(() => _rootStatus = status);
   }
 
+  Future<void> _refreshBattery() async {
+    final ok = await StrideBridge.isIgnoringBatteryOptimizations();
+    if (mounted) setState(() => _batteryWhitelisted = ok);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
     return Scaffold(
+      extendBody: true,
       body: IndexedStack(
         index: _tabIndex,
         children: [
@@ -377,39 +389,120 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
             config: _config,
             snapshot: _snapshot,
             rootStatus: _rootStatus,
+            batteryWhitelisted: _batteryWhitelisted,
             themeMode: widget.themeMode,
             seedColor: widget.seedColor,
             onConfigChanged: _onConfigChanged,
             onRefreshRoot: _refreshRoot,
+            onRefreshBattery: _refreshBattery,
             onThemeModeChanged: widget.onThemeModeChanged,
             onSeedColorChanged: widget.onSeedColorChanged,
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) {
-          setState(() => _tabIndex = i);
-          if (i == 1) _refreshRoutes();
-          if (i == 2) _refreshRoot();
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.map_outlined),
-            selectedIcon: Icon(Icons.map_rounded),
-            label: '地图',
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+          child: GlassSurface(
+            borderRadius: 28,
+            blurSigma: 24,
+            opacity: 0.78,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _GlassNavItem(
+                  icon: Icons.map_outlined,
+                  activeIcon: Icons.map_rounded,
+                  label: '地图',
+                  selected: _tabIndex == 0,
+                  onTap: () => setState(() => _tabIndex = 0),
+                  colorScheme: cs,
+                ),
+                _GlassNavItem(
+                  icon: Icons.route_outlined,
+                  activeIcon: Icons.route_rounded,
+                  label: '路线库',
+                  selected: _tabIndex == 1,
+                  onTap: () {
+                    setState(() => _tabIndex = 1);
+                    _refreshRoutes();
+                  },
+                  colorScheme: cs,
+                ),
+                _GlassNavItem(
+                  icon: Icons.tune_outlined,
+                  activeIcon: Icons.tune_rounded,
+                  label: '设置',
+                  selected: _tabIndex == 2,
+                  onTap: () {
+                    setState(() => _tabIndex = 2);
+                    _refreshRoot();
+                    _refreshBattery();
+                  },
+                  colorScheme: cs,
+                ),
+              ],
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.route_outlined),
-            selectedIcon: Icon(Icons.route_rounded),
-            label: '路线库',
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassNavItem extends StatelessWidget {
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final ColorScheme colorScheme;
+
+  const _GlassNavItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.colorScheme,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? colorScheme.primary.withValues(alpha: 0.16) : Colors.transparent,
+            borderRadius: BorderRadius.circular(22),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune_rounded),
-            label: '设置',
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                selected ? activeIcon : icon,
+                size: 21,
+                color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                  color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

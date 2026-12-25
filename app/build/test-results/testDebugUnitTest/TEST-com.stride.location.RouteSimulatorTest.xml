@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.stride.location.RouteSimulatorTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-25T13:15:03" hostname="devbox" time="0.088">
+  <properties/>
+  <testcase name="coordinateRoundTripSubMeterAccuracy" classname="com.stride.location.RouteSimulatorTest" time="0.013"/>
+  <testcase name="loopModeWrapsAroundWithoutFinishing" classname="com.stride.location.RouteSimulatorTest" time="0.057"/>
+  <testcase name="speedFluctuatesWithinConfiguredRangeAndDriftsWithinBounds" classname="com.stride.location.RouteSimulatorTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

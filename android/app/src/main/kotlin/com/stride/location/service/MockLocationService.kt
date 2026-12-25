@@ -13,6 +13,7 @@ import android.location.LocationManager
 import android.location.provider.ProviderProperties
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -28,6 +29,7 @@ import com.stride.location.engine.SimulationConfig
 import com.stride.location.engine.SimulationMode
 import com.stride.location.engine.SimulationSnapshot
 import com.stride.location.MainActivity
+import com.stride.location.util.StrideLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,6 +48,7 @@ import kotlin.random.Random
  * - Route simulation playback (fluctuating speed + random lateral drift + loop modes)
  * - Step cadence simulation (ROOT / LSPosed sensor injection)
  * - Android LocationManager TestProvider injection (GPS + Network)
+ * - Background keep-alive via Foreground Service + Partial WakeLock
  */
 class MockLocationService : LifecycleService() {
 
@@ -64,6 +67,7 @@ class MockLocationService : LifecycleService() {
     }
 
     private lateinit var locationManager: LocationManager
+    private var wakeLock: PowerManager.WakeLock? = null
     private var loopJob: Job? = null
     private var simulator: RouteSimulator? = null
     private var activeConfig: SimulationConfig = SimulationConfig()
@@ -149,6 +153,7 @@ class MockLocationService : LifecycleService() {
         loopJob?.cancel()
         val providerError = setupTestProvidersIfNeeded()
         if (providerError != null && activeConfig.runMode == RunMode.NOROOT) {
+            StrideLogger.error("MOCK", "Provider setup failed: $providerError")
             SimulationController.updateSnapshot(
                 SimulationController.snapshot.value.copy(
                     isRunning = false,
@@ -158,6 +163,11 @@ class MockLocationService : LifecycleService() {
             stopSelf()
             return
         }
+        acquireWakeLock()
+        StrideLogger.info(
+            "MOCK",
+            "Simulation loop started mode=${activeConfig.mode} runMode=${activeConfig.runMode} speed=${activeConfig.minSpeedMps}..${activeConfig.maxSpeedMps} drift=${activeConfig.driftEnabled}(${activeConfig.maxDriftMeters}m) cadence=${activeConfig.cadenceEnabled}"
+        )
 
         loopJob = lifecycleScope.launch(Dispatchers.Default) {
             var lastTickTime = SystemClock.elapsedRealtime()
@@ -416,9 +426,42 @@ class MockLocationService : LifecycleService() {
         providersAdded = false
     }
 
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Stride::MockKeepAliveLock")
+                    .apply { setReferenceCounted(false) }
+            }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(12 * 60 * 60 * 1000L) // up to 12 hours keep-alive
+                StrideLogger.info("KEEPALIVE", "Partial WakeLock acquired")
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+                StrideLogger.info("KEEPALIVE", "Partial WakeLock released")
+            }
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (SimulationController.snapshot.value.isRunning) {
+            StrideLogger.warn("KEEPALIVE", "App task removed from recents while running; keeping foreground service alive")
+            updateNotification(SimulationController.snapshot.value)
+        }
+    }
+
     private fun stopSimulation() {
+        StrideLogger.info("MOCK", "Stopping simulation")
         loopJob?.cancel()
         loopJob = null
+        releaseWakeLock()
         teardownTestProviders()
         StrideApplication.instance.prefs.clearHookState()
         val last = SimulationController.snapshot.value
@@ -436,6 +479,7 @@ class MockLocationService : LifecycleService() {
 
     override fun onDestroy() {
         loopJob?.cancel()
+        releaseWakeLock()
         teardownTestProviders()
         StrideApplication.instance.prefs.clearHookState()
         super.onDestroy()

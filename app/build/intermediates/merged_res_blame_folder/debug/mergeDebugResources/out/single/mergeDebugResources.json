@@ -1,0 +1,46 @@
+[
+    {
+        "merged": "com.stride.location.app-debug-40:/drawable_ic_navigation.xml.flat",
+        "source": "com.stride.location.app-main-42:/drawable/ic_navigation.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/layout_activity_settings.xml.flat",
+        "source": "com.stride.location.app-main-42:/layout/activity_settings.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/drawable_ic_pin.xml.flat",
+        "source": "com.stride.location.app-main-42:/drawable/ic_pin.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/drawable_bg_rounded_card.xml.flat",
+        "source": "com.stride.location.app-main-42:/drawable/bg_rounded_card.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/drawable_ic_launcher_foreground.xml.flat",
+        "source": "com.stride.location.app-main-42:/drawable/ic_launcher_foreground.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/layout_activity_main.xml.flat",
+        "source": "com.stride.location.app-main-42:/layout/activity_main.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/drawable_ic_launcher_background.xml.flat",
+        "source": "com.stride.location.app-main-42:/drawable/ic_launcher_background.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/layout_activity_saved_routes.xml.flat",
+        "source": "com.stride.location.app-main-42:/layout/activity_saved_routes.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "com.stride.location.app-main-42:/mipmap-anydpi-v26/ic_launcher.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/layout_item_saved_route.xml.flat",
+        "source": "com.stride.location.app-main-42:/layout/item_saved_route.xml"
+    },
+    {
+        "merged": "com.stride.location.app-debug-40:/mipmap-anydpi-v26_ic_launcher_round.xml.flat",
+        "source": "com.stride.location.app-main-42:/mipmap-anydpi-v26/ic_launcher_round.xml"
+    }
+]

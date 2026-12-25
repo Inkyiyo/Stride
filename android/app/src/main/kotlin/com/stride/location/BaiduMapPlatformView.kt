@@ -11,9 +11,9 @@ import com.baidu.mapapi.map.BitmapDescriptor
 import com.baidu.mapapi.map.BitmapDescriptorFactory
 import com.baidu.mapapi.map.MapPoi
 import com.baidu.mapapi.map.MapStatusUpdateFactory
-import com.baidu.mapapi.map.MapView
 import com.baidu.mapapi.map.MarkerOptions
 import com.baidu.mapapi.map.PolylineOptions
+import com.baidu.mapapi.map.TextureMapView
 import com.baidu.mapapi.model.LatLng
 import com.baidu.mapapi.model.LatLngBounds
 import com.stride.location.engine.GeoPoint
@@ -41,7 +41,7 @@ class BaiduMapPlatformView(
     private val onMapTapped: (Double, Double, String?) -> Unit
 ) : PlatformView {
 
-    val mapView: MapView = MapView(context)
+    val mapView: TextureMapView = TextureMapView(context)
     val baiduMap: BaiduMap = mapView.map
 
     private var currentMode: SimulationMode = SimulationMode.SINGLE_POINT
