@@ -60,6 +60,10 @@ class BaiduMapPlatformView(
     init {
         mapView.showZoomControls(false)
         baiduMap.mapType = BaiduMap.MAP_TYPE_NORMAL
+        val saved = StrideApplication.instance.prefs.loadLastLocation()
+        if (saved != null) {
+            singlePoint = GeoPoint(saved.first, saved.second)
+        }
         baiduMap.setMapStatus(
             MapStatusUpdateFactory.newLatLngZoom(LatLng(singlePoint.lat, singlePoint.lng), 16f)
         )
@@ -74,6 +78,9 @@ class BaiduMapPlatformView(
         })
         rebuildStaticOverlays()
         renderLiveOverlay(SimulationController.snapshot.value)
+        // Crucial for Flutter PlatformView: Activity.onResume() fires before PlatformView.create(),
+        // so calling onResume() here renders map tiles immediately on frame 1!
+        mapView.onResume()
     }
 
     override fun getView(): View = mapView

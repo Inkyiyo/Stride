@@ -61,7 +61,6 @@ class _MapPageState extends State<MapPage> {
   bool _searching = false;
   bool _isSatellite = false;
   bool _joystickOn = false;
-  bool _snapping = false;
 
   @override
   void dispose() {
@@ -201,8 +200,8 @@ class _MapPageState extends State<MapPage> {
     final cs = Theme.of(context).colorScheme;
     final snap = widget.snapshot;
     final isRoute = widget.currentMode == SimMode.route;
-    // Leave clearance above the floating frosted bottom navigation bar
-    final bottomNavClearance = MediaQuery.of(context).padding.bottom + 84.0;
+    // Sit snugly ~10dp above the floating frosted bottom navigation bar
+    final bottomNavClearance = MediaQuery.of(context).padding.bottom + 64.0;
 
     return SizedBox.expand(
       child: Stack(
@@ -546,59 +545,30 @@ class _MapPageState extends State<MapPage> {
                     ],
                   ),
 
-                  // Route Quick Editing Row
+                  // Route Quick Editing Row (clean 3-button row)
                   if (isRoute) ...[
                     const SizedBox(height: 10),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _QuickActionChip(
-                            icon: Icons.undo_rounded,
-                            label: '撤销',
-                            onTap: widget.routePoints.isNotEmpty ? widget.onUndoPoint : null,
-                          ),
-                          const SizedBox(width: 6),
-                          _QuickActionChip(
-                            icon: Icons.delete_sweep_rounded,
-                            label: '清空',
-                            onTap: widget.routePoints.isNotEmpty ? widget.onClearRoute : null,
-                          ),
-                          const SizedBox(width: 6),
-                          _QuickActionChip(
-                            icon: Icons.directions_walk_rounded,
-                            label: _snapping ? '规划中...' : '步行贴路',
-                            tonal: true,
-                            onTap: !_snapping && widget.routePoints.length >= 2
-                                ? () async {
-                                    setState(() => _snapping = true);
-                                    await widget.onSnapRoad(true);
-                                    if (mounted) setState(() => _snapping = false);
-                                  }
-                                : null,
-                          ),
-                          const SizedBox(width: 6),
-                          _QuickActionChip(
-                            icon: Icons.directions_car_rounded,
-                            label: '驾车贴路',
-                            tonal: true,
-                            onTap: !_snapping && widget.routePoints.length >= 2
-                                ? () async {
-                                    setState(() => _snapping = true);
-                                    await widget.onSnapRoad(false);
-                                    if (mounted) setState(() => _snapping = false);
-                                  }
-                                : null,
-                          ),
-                          const SizedBox(width: 6),
-                          _QuickActionChip(
-                            icon: Icons.bookmark_add_rounded,
-                            label: '保存路线',
-                            tonal: true,
-                            onTap: widget.routePoints.length >= 2 ? _showSaveDialog : null,
-                          ),
-                        ],
-                      ),
+                    Row(
+                      children: [
+                        _QuickActionChip(
+                          icon: Icons.undo_rounded,
+                          label: '撤销',
+                          onTap: widget.routePoints.isNotEmpty ? widget.onUndoPoint : null,
+                        ),
+                        const SizedBox(width: 8),
+                        _QuickActionChip(
+                          icon: Icons.delete_sweep_rounded,
+                          label: '清空',
+                          onTap: widget.routePoints.isNotEmpty ? widget.onClearRoute : null,
+                        ),
+                        const Spacer(),
+                        _QuickActionChip(
+                          icon: Icons.bookmark_add_rounded,
+                          label: '保存路线',
+                          tonal: true,
+                          onTap: widget.routePoints.length >= 2 ? _showSaveDialog : null,
+                        ),
+                      ],
                     ),
                   ],
                 ],

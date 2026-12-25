@@ -4,6 +4,7 @@ import 'models/stride_models.dart';
 import 'services/stride_bridge.dart';
 import 'ui/glass_widgets.dart';
 import 'ui/map_page.dart';
+import 'ui/onboarding_page.dart';
 import 'ui/routes_page.dart';
 import 'ui/settings_page.dart';
 
@@ -22,6 +23,15 @@ class StrideApp extends StatefulWidget {
 class _StrideAppState extends State<StrideApp> {
   ThemeMode _themeMode = ThemeMode.system;
   Color _seedColor = const Color(0xFF2563EB);
+  bool? _onboardingDone;
+
+  @override
+  void initState() {
+    super.initState();
+    StrideBridge.isOnboardingDone().then((done) {
+      if (mounted) setState(() => _onboardingDone = done);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,12 +53,18 @@ class _StrideAppState extends State<StrideApp> {
           brightness: Brightness.dark,
         ),
       ),
-      home: StrideHomeShell(
-        themeMode: _themeMode,
-        seedColor: _seedColor,
-        onThemeModeChanged: (m) => setState(() => _themeMode = m),
-        onSeedColorChanged: (c) => setState(() => _seedColor = c),
-      ),
+      home: _onboardingDone == null
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : (_onboardingDone == false
+              ? OnboardingPage(
+                  onFinished: () => setState(() => _onboardingDone = true),
+                )
+              : StrideHomeShell(
+                  themeMode: _themeMode,
+                  seedColor: _seedColor,
+                  onThemeModeChanged: (m) => setState(() => _themeMode = m),
+                  onSeedColorChanged: (c) => setState(() => _seedColor = c),
+                )),
     );
   }
 }
@@ -82,7 +98,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
 
   GeoPoint _singlePoint = const GeoPoint(39.90923, 116.397428);
   GeoPoint _singleWgsPoint = const GeoPoint(39.9030, 116.3845);
-  String _singleAddress = '点击地图或搜索选择位置';
+  String _singleAddress = '正在定位...';
 
   List<GeoPoint> _routePoints = [];
   String _routeName = '自定义路线';
@@ -106,6 +122,20 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
 
   Future<void> _bootstrap() async {
     _eventSub = StrideBridge.events.listen(_handleNativeEvent);
+    final lastLoc = await StrideBridge.getLastLocation();
+    if (lastLoc != null && mounted) {
+      final lat = (lastLoc['lat'] as num).toDouble();
+      final lng = (lastLoc['lng'] as num).toDouble();
+      final addr = lastLoc['address']?.toString() ?? '上次位置';
+      final wgs = await StrideBridge.bd09ToWgs84(lat, lng);
+      if (mounted) {
+        setState(() {
+          _singlePoint = GeoPoint(lat, lng);
+          _singleWgsPoint = wgs;
+          _singleAddress = addr;
+        });
+      }
+    }
     await StrideBridge.requestPermissions();
     final cfg = await StrideBridge.loadConfig();
     final root = await StrideBridge.checkRootStatus();

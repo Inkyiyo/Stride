@@ -650,6 +650,44 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+            "isOnboardingDone" -> {
+                result.success(StrideApplication.instance.prefs.isOnboardingDone())
+            }
+            "setOnboardingDone" -> {
+                val done = call.argument<Boolean>("done") ?: true
+                StrideApplication.instance.prefs.setOnboardingDone(done)
+                result.success(true)
+            }
+            "getPermissionsStatus" -> {
+                val locGranted = ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(
+                        this, Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(
+                        this, Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else true
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
+                result.success(
+                    mapOf(
+                        "locationGranted" to locGranted,
+                        "notificationGranted" to notifGranted,
+                        "batteryWhitelisted" to batteryOk
+                    )
+                )
+            }
+            "getLastLocation" -> {
+                val saved = StrideApplication.instance.prefs.loadLastLocation()
+                if (saved != null) {
+                    result.success(mapOf("lat" to saved.first, "lng" to saved.second, "address" to saved.third))
+                } else {
+                    result.success(null)
+                }
+            }
             else -> result.notImplemented()
         }
     }
@@ -750,6 +788,7 @@ class MainActivity : FlutterActivity() {
             if (replied) return
             replied = true
             if (city.isNotBlank()) currentCity = city
+            StrideApplication.instance.prefs.saveLastLocation(bdLat, bdLng, address)
             StrideLogger.info("LOC", "Fix success [$source]: bdLat=${"%.5f".format(bdLat)}, bdLng=${"%.5f".format(bdLng)}, addr=$address")
             mainHandler.post {
                 mapPlatformView?.moveCamera(bdLat, bdLng, 16.5f)
@@ -844,8 +883,8 @@ class MainActivity : FlutterActivity() {
                                 loc.city ?: currentCity,
                                 "Baidu:${loc.locType}"
                             )
-                        } else if (loc.locType == 505 || loc.locType == 62 || loc.locType == 63) {
-                            // Immediate fallback on AK/network/GPS failure
+                        } else if (loc.locType == 162 || loc.locType == 167 || loc.locType == 505 || loc.locType == 62 || loc.locType == 63) {
+                            // Immediate fallback on Baidu SDK decrypt/network/GPS failure
                             fallbackToSystemLocation()
                         }
                     }

@@ -226,4 +226,24 @@ class StrideBridge {
   static Future<bool> downloadAndInstallUpdate(String url) async {
     return (await _method.invokeMethod<bool>('downloadAndInstallUpdate', {'url': url})) ?? false;
   }
+
+  static Future<bool> isOnboardingDone() async {
+    return (await _method.invokeMethod<bool>('isOnboardingDone')) ?? false;
+  }
+
+  static Future<void> setOnboardingDone(bool done) =>
+      _method.invokeMethod('setOnboardingDone', {'done': done});
+
+  static Future<Map<String, bool>> getPermissionsStatus() async {
+    final res = await _method.invokeMethod<Map<dynamic, dynamic>>('getPermissionsStatus');
+    return {
+      'locationGranted': (res?['locationGranted'] as bool?) ?? false,
+      'notificationGranted': (res?['notificationGranted'] as bool?) ?? false,
+      'batteryWhitelisted': (res?['batteryWhitelisted'] as bool?) ?? false,
+    };
+  }
+
+  static Future<Map<dynamic, dynamic>?> getLastLocation() async {
+    return await _method.invokeMethod<Map<dynamic, dynamic>>('getLastLocation');
+  }
 }

@@ -106,4 +106,27 @@ class StridePrefs(context: Context) {
             .putLong(StrideXposedHook.KEY_UPDATED_AT, 0L)
             .apply()
     }
+
+    fun isOnboardingDone(): Boolean = appPrefs.getBoolean("onboarding_done", false)
+
+    fun setOnboardingDone(done: Boolean) {
+        appPrefs.edit().putBoolean("onboarding_done", done).apply()
+    }
+
+    fun saveLastLocation(bdLat: Double, bdLng: Double, address: String) {
+        appPrefs.edit()
+            .putLong("last_bd_lat", java.lang.Double.doubleToRawLongBits(bdLat))
+            .putLong("last_bd_lng", java.lang.Double.doubleToRawLongBits(bdLng))
+            .putString("last_bd_addr", address)
+            .apply()
+    }
+
+    fun loadLastLocation(): Triple<Double, Double, String>? {
+        if (!appPrefs.contains("last_bd_lat")) return null
+        val lat = java.lang.Double.longBitsToDouble(appPrefs.getLong("last_bd_lat", 0L))
+        val lng = java.lang.Double.longBitsToDouble(appPrefs.getLong("last_bd_lng", 0L))
+        if (lat == 0.0 && lng == 0.0) return null
+        val addr = appPrefs.getString("last_bd_addr", "上次位置") ?: "上次位置"
+        return Triple(lat, lng, addr)
+    }
 }
