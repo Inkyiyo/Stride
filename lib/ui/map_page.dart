@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/stride_models.dart';
 import '../services/stride_bridge.dart';
+import 'glass_widgets.dart';
 
 class MapPage extends StatefulWidget {
   final SimConfig config;
@@ -81,7 +82,6 @@ class _MapPageState extends State<MapPage> {
       return;
     }
 
-    // Check if user typed "lat,lng"
     final parts = q.split(RegExp(r'[,，\s]+')).where((e) => e.isNotEmpty).toList();
     if (parts.length == 2 &&
         double.tryParse(parts[0]) != null &&
@@ -94,7 +94,7 @@ class _MapPageState extends State<MapPage> {
     }
 
     setState(() => _searching = true);
-    _debounce = Timer(const Duration(milliseconds: 280), () async {
+    _debounce = Timer(const Duration(milliseconds: 260), () async {
       try {
         final list = await StrideBridge.searchSuggestions(q);
         if (!mounted) return;
@@ -187,7 +187,7 @@ class _MapPageState extends State<MapPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
+      backgroundColor: Colors.transparent,
       builder: (ctx) => _ParamsBottomSheet(
         initialConfig: widget.config,
         rootStatus: widget.rootStatus,
@@ -201,293 +201,280 @@ class _MapPageState extends State<MapPage> {
     final cs = Theme.of(context).colorScheme;
     final snap = widget.snapshot;
     final isRoute = widget.currentMode == SimMode.route;
+    // Leave clearance above the floating frosted bottom navigation bar
+    final bottomNavClearance = MediaQuery.of(context).padding.bottom + 84.0;
 
-    return Stack(
-      children: [
-        // 1. Native Baidu Map PlatformView
-        const Positioned.fill(
-          child: AndroidView(
-            viewType: 'stride_baidu_map',
-            layoutDirection: TextDirection.ltr,
-            creationParamsCodec: StandardMessageCodec(),
+    return SizedBox.expand(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 1. Fullscreen Baidu TextureMapView (composites seamlessly with BackdropFilter)
+          const Positioned.fill(
+            child: AndroidView(
+              viewType: 'stride_baidu_map',
+              layoutDirection: TextDirection.ltr,
+              creationParamsCodec: StandardMessageCodec(),
+            ),
           ),
-        ),
 
-        // 2. Top Floating Search Bar + Live Autocomplete + Mode Switcher + Telemetry HUD
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // FlClash-style Pill Search Bar
-                Material(
-                  elevation: 3,
-                  shadowColor: Colors.black26,
-                  borderRadius: BorderRadius.circular(26),
-                  color: cs.surface,
-                  child: TextField(
-                    controller: _searchCtrl,
-                    focusNode: _searchFocus,
-                    onChanged: _onSearchTextChanged,
-                    onSubmitted: _onSearchSubmitted,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      hintText: '搜索地点、学校、公园或输入 纬度,经度',
-                      hintStyle: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
-                      prefixIcon: Icon(Icons.search_rounded, color: cs.primary),
-                      suffixIcon: _searching
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                            )
-                          : (_searchCtrl.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 20),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _suggestions = []);
-                                  },
+          // 2. Top Floating Glass Search Bar + Live Autocomplete + Mode Switcher + Telemetry HUD
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Frosted Glass Search Pill
+                    GlassSurface(
+                      borderRadius: 26,
+                      blurSigma: 22,
+                      opacity: 0.78,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        focusNode: _searchFocus,
+                        onChanged: _onSearchTextChanged,
+                        onSubmitted: _onSearchSubmitted,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: '搜索地点、学校、公园或输入 纬度,经度',
+                          hintStyle: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+                          prefixIcon: Icon(Icons.search_rounded, color: cs.primary),
+                          suffixIcon: _searching
+                              ? const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
                                 )
-                              : null),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
-                    ),
-                  ),
-                ),
-
-                // Live Autocomplete Suggestions Dropdown
-                if (_suggestions.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    constraints: const BoxConstraints(maxHeight: 260),
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black26, blurRadius: 12, offset: Offset(0, 4)),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: ListView.separated(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        shrinkWrap: true,
-                        itemCount: _suggestions.length,
-                        separatorBuilder: (_, __) => Divider(
-                          height: 1,
-                          indent: 48,
-                          color: cs.outlineVariant.withValues(alpha: 0.5),
+                              : (_searchCtrl.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.close_rounded, size: 20),
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() => _suggestions = []);
+                                      },
+                                    )
+                                  : null),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
                         ),
-                        itemBuilder: (_, idx) {
-                          final item = _suggestions[idx];
-                          return ListTile(
-                            dense: true,
-                            leading: CircleAvatar(
-                              radius: 16,
-                              backgroundColor: cs.primaryContainer,
-                              child: Icon(Icons.place_rounded, size: 18, color: cs.onPrimaryContainer),
-                            ),
-                            title: Text(
-                              item.key,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                            ),
-                            subtitle: item.subtitle.isNotEmpty
-                                ? Text(
-                                    item.subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                                  )
-                                : null,
-                            trailing: Icon(Icons.north_west_rounded, size: 16, color: cs.onSurfaceVariant),
-                            onTap: () => _pickSuggestion(item),
-                          );
-                        },
                       ),
                     ),
-                  ),
 
-                // Clear Mode Switcher Row (hidden while suggestions dropdown is open)
-                if (_suggestions.isEmpty) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Material(
-                          elevation: 2,
-                          shadowColor: Colors.black12,
-                          borderRadius: BorderRadius.circular(22),
-                          color: cs.surface,
-                          child: SegmentedButton<SimMode>(
-                            segments: const [
-                              ButtonSegment<SimMode>(
-                                value: SimMode.singlePoint,
-                                label: Text('单点模拟', style: TextStyle(fontWeight: FontWeight.w600)),
-                                icon: Icon(Icons.my_location_rounded, size: 18),
-                              ),
-                              ButtonSegment<SimMode>(
-                                value: SimMode.route,
-                                label: Text('路线模拟', style: TextStyle(fontWeight: FontWeight.w600)),
-                                icon: Icon(Icons.route_rounded, size: 18),
-                              ),
-                            ],
-                            selected: {widget.currentMode},
-                            onSelectionChanged: (set) => widget.onModeChanged(set.first),
-                            style: ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              backgroundColor: WidgetStateProperty.resolveWith((states) {
-                                if (states.contains(WidgetState.selected)) return cs.primary;
-                                return cs.surface;
-                              }),
-                              foregroundColor: WidgetStateProperty.resolveWith((states) {
-                                if (states.contains(WidgetState.selected)) return cs.onPrimary;
-                                return cs.onSurface;
-                              }),
-                              side: WidgetStateProperty.all(
-                                BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
-                              ),
+                    // Live Autocomplete Frosted Dropdown
+                    if (_suggestions.isNotEmpty)
+                      GlassSurface(
+                        margin: const EdgeInsets.only(top: 6),
+                        borderRadius: 20,
+                        blurSigma: 24,
+                        opacity: 0.84,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 260),
+                          child: ListView.separated(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            shrinkWrap: true,
+                            itemCount: _suggestions.length,
+                            separatorBuilder: (_, __) => Divider(
+                              height: 1,
+                              indent: 52,
+                              color: cs.outlineVariant.withValues(alpha: 0.35),
                             ),
+                            itemBuilder: (_, idx) {
+                              final item = _suggestions[idx];
+                              return ListTile(
+                                dense: true,
+                                leading: CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: cs.primaryContainer,
+                                  child: Icon(Icons.place_rounded, size: 18, color: cs.onPrimaryContainer),
+                                ),
+                                title: Text(
+                                  item.key,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                ),
+                                subtitle: item.subtitle.isNotEmpty
+                                    ? Text(
+                                        item.subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                                      )
+                                    : null,
+                                trailing: Icon(Icons.north_west_rounded, size: 16, color: cs.onSurfaceVariant),
+                                onTap: () => _pickSuggestion(item),
+                              );
+                            },
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      // Run Mode Status Chip
-                      Material(
-                        elevation: 2,
-                        borderRadius: BorderRadius.circular(20),
-                        color: widget.config.runMode == RunModeType.root
-                            ? cs.tertiaryContainer
-                            : cs.secondaryContainer,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+
+                    // Clear Mode Switcher Row + Run Mode Pill
+                    if (_suggestions.isEmpty) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GlassSurface(
+                              borderRadius: 22,
+                              blurSigma: 20,
+                              opacity: 0.74,
+                              padding: const EdgeInsets.all(3),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: _GlassModeTab(
+                                      label: '单点模拟',
+                                      icon: Icons.my_location_rounded,
+                                      selected: !isRoute,
+                                      onTap: () => widget.onModeChanged(SimMode.singlePoint),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: _GlassModeTab(
+                                      label: '路线模拟',
+                                      icon: Icons.route_rounded,
+                                      selected: isRoute,
+                                      onTap: () => widget.onModeChanged(SimMode.route),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          GlassSurface(
+                            borderRadius: 20,
+                            blurSigma: 18,
+                            tintColor: widget.config.runMode == RunModeType.root
+                                ? cs.tertiaryContainer
+                                : cs.secondaryContainer,
+                            opacity: 0.82,
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  widget.config.runMode == RunModeType.root
+                                      ? Icons.shield_rounded
+                                      : Icons.developer_mode_rounded,
+                                  size: 14,
+                                  color: widget.config.runMode == RunModeType.root
+                                      ? cs.onTertiaryContainer
+                                      : cs.onSecondaryContainer,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  widget.config.runMode == RunModeType.root ? 'ROOT' : 'NOROOT',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: widget.config.runMode == RunModeType.root
+                                        ? cs.onTertiaryContainer
+                                        : cs.onSecondaryContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      // Contextual Frosted Hint Pill
+                      if (!snap.isRunning)
+                        GlassSurface(
+                          margin: const EdgeInsets.only(top: 6),
+                          borderRadius: 16,
+                          blurSigma: 16,
+                          opacity: 0.72,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                widget.config.runMode == RunModeType.root
-                                    ? Icons.shield_rounded
-                                    : Icons.developer_mode_rounded,
+                                isRoute ? Icons.touch_app_rounded : Icons.pin_drop_rounded,
                                 size: 14,
-                                color: widget.config.runMode == RunModeType.root
-                                    ? cs.onTertiaryContainer
-                                    : cs.onSecondaryContainer,
+                                color: cs.primary,
                               ),
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 6),
                               Text(
-                                widget.config.runMode == RunModeType.root ? 'ROOT' : 'NOROOT',
+                                isRoute
+                                    ? '路线模式 · 点击地图添加途经点（已选 ${widget.routePoints.length} 个）'
+                                    : '单点模式 · 点击地图任意位置设为虚拟定位',
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: widget.config.runMode == RunModeType.root
-                                      ? cs.onTertiaryContainer
-                                      : cs.onSecondaryContainer,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurface,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ),
+
+                      // Live Frosted Telemetry HUD while running
+                      if (snap.isRunning) _buildTelemetryCard(context, snap),
                     ],
-                  ),
+                  ],
+                ),
+              ),
+            ),
+          ),
 
-                  // Contextual Operation Hint Pill
-                  if (!snap.isRunning)
-                    Container(
-                      margin: const EdgeInsets.only(top: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: cs.surface.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isRoute ? Icons.touch_app_rounded : Icons.pin_drop_rounded,
-                            size: 14,
-                            color: cs.primary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            isRoute
-                                ? '路线模式：依次点击地图添加途经点（已选 ${widget.routePoints.length} 个）'
-                                : '单点模式：点击地图任意位置设为虚拟定位',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: cs.onSurface,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  // Live Telemetry HUD Card while running
-                  if (snap.isRunning) _buildTelemetryCard(context, snap),
-                ],
+          // 3. Right Floating Glass Map Tools
+          Positioned(
+            right: 12,
+            bottom: bottomNavClearance + (isRoute ? 142 : 96),
+            child: Column(
+              children: [
+                GlassCircleButton(
+                  icon: Icons.my_location_rounded,
+                  tooltip: '定位当前位置',
+                  active: false,
+                  onTap: widget.onLocateMe,
+                ),
+                const SizedBox(height: 10),
+                GlassCircleButton(
+                  icon: _isSatellite ? Icons.map_rounded : Icons.satellite_alt_rounded,
+                  tooltip: _isSatellite ? '普通地图' : '卫星地图',
+                  active: _isSatellite,
+                  onTap: () {
+                    setState(() => _isSatellite = !_isSatellite);
+                    StrideBridge.setSatellite(_isSatellite);
+                  },
+                ),
+                const SizedBox(height: 10),
+                GlassCircleButton(
+                  icon: Icons.gamepad_rounded,
+                  tooltip: '悬浮摇杆',
+                  active: _joystickOn,
+                  onTap: () async {
+                    final on = await StrideBridge.toggleJoystick();
+                    if (!mounted) return;
+                    setState(() => _joystickOn = on);
+                  },
+                ),
               ],
             ),
           ),
-        ),
 
-        // 3. Right Floating Map Tools (Locate / Satellite / Joystick)
-        Positioned(
-          right: 12,
-          bottom: isRoute ? 186 : 138,
-          child: Column(
-            children: [
-              _MapToolButton(
-                icon: Icons.my_location_rounded,
-                tooltip: '定位当前位置',
-                active: false,
-                onTap: widget.onLocateMe,
-              ),
-              const SizedBox(height: 8),
-              _MapToolButton(
-                icon: _isSatellite ? Icons.map_rounded : Icons.satellite_alt_rounded,
-                tooltip: _isSatellite ? '普通地图' : '卫星地图',
-                active: _isSatellite,
-                onTap: () {
-                  setState(() => _isSatellite = !_isSatellite);
-                  StrideBridge.setSatellite(_isSatellite);
-                },
-              ),
-              const SizedBox(height: 8),
-              _MapToolButton(
-                icon: Icons.gamepad_rounded,
-                tooltip: '悬浮摇杆',
-                active: _joystickOn,
-                onTap: () async {
-                  final on = await StrideBridge.toggleJoystick();
-                  if (!mounted) return;
-                  setState(() => _joystickOn = on);
-                },
-              ),
-            ],
-          ),
-        ),
-
-        // 4. Bottom FlClash-Style Action Dock
-        Positioned(
-          left: 12,
-          right: 12,
-          bottom: 10,
-          child: Material(
-            elevation: 6,
-            shadowColor: Colors.black26,
-            borderRadius: BorderRadius.circular(22),
-            color: cs.surface,
-            child: Padding(
+          // 4. Bottom Frosted Glass Action Dock
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: bottomNavClearance,
+            child: GlassSurface(
+              borderRadius: 24,
+              blurSigma: 24,
+              opacity: 0.80,
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -495,9 +482,13 @@ class _MapPageState extends State<MapPage> {
                 children: [
                   Row(
                     children: [
-                      CircleAvatar(
-                        radius: 18,
-                        backgroundColor: isRoute ? cs.primaryContainer : cs.secondaryContainer,
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: isRoute ? cs.primaryContainer : cs.secondaryContainer,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
                         child: Icon(
                           isRoute ? Icons.route_rounded : Icons.location_on_rounded,
                           size: 20,
@@ -614,23 +605,21 @@ class _MapPageState extends State<MapPage> {
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildTelemetryCard(BuildContext context, SimSnapshot snap) {
-    final cs = Theme.of(context).colorScheme;
     final pct = (snap.progress * 100).clamp(0, 100).toInt();
 
-    return Container(
+    return GlassSurface(
       margin: const EdgeInsets.only(top: 8),
+      borderRadius: 18,
+      blurSigma: 22,
+      tintColor: const Color(0xFF0F172A),
+      opacity: 0.78,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-      decoration: BoxDecoration(
-        color: cs.inverseSurface.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
-      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -652,8 +641,8 @@ class _MapPageState extends State<MapPage> {
                       : '单点模拟运行中',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: cs.onInverseSurface,
+                  style: const TextStyle(
+                    color: Colors.white,
                     fontWeight: FontWeight.w600,
                     fontSize: 12.5,
                   ),
@@ -675,24 +664,23 @@ class _MapPageState extends State<MapPage> {
             ],
           ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
             children: [
               Text(
                 '速度 ${snap.speedMps.toStringAsFixed(2)} m/s (${formatPace(snap.speedMps)})',
-                style: TextStyle(color: cs.onInverseSurface.withValues(alpha: 0.85), fontSize: 11.5),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 11.5),
               ),
-              const SizedBox(width: 10),
               Text(
                 '偏移 ${snap.driftMeters >= 0 ? '+' : ''}${snap.driftMeters.toStringAsFixed(1)}m',
-                style: TextStyle(color: cs.onInverseSurface.withValues(alpha: 0.85), fontSize: 11.5),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 11.5),
               ),
-              if (snap.cadenceSpm > 0) ...[
-                const SizedBox(width: 10),
+              if (snap.cadenceSpm > 0)
                 Text(
                   '步频 ${snap.cadenceSpm} (${snap.totalSteps}步)',
                   style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 11.5),
                 ),
-              ],
             ],
           ),
           if (snap.mode == SimMode.route)
@@ -713,40 +701,50 @@ class _MapPageState extends State<MapPage> {
   }
 }
 
-class _MapToolButton extends StatelessWidget {
+class _GlassModeTab extends StatelessWidget {
+  final String label;
   final IconData icon;
-  final String tooltip;
-  final bool active;
+  final bool selected;
   final VoidCallback onTap;
 
-  const _MapToolButton({
+  const _GlassModeTab({
+    required this.label,
     required this.icon,
-    required this.tooltip,
-    required this.active,
+    required this.selected,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      elevation: 3,
-      shape: const CircleBorder(),
-      color: active ? cs.primary : cs.surface,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Tooltip(
-          message: tooltip,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? cs.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
               icon,
-              size: 21,
-              color: active ? cs.onPrimary : cs.onSurface,
+              size: 16,
+              color: selected ? cs.onPrimary : cs.onSurfaceVariant,
             ),
-          ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -788,8 +786,10 @@ class _QuickActionChip extends StatelessWidget {
               : (tonal ? cs.onSecondaryContainer : cs.onSurface),
         ),
       ),
-      backgroundColor: tonal && enabled ? cs.secondaryContainer : cs.surfaceContainerLow,
-      side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+      backgroundColor: tonal && enabled
+          ? cs.secondaryContainer.withValues(alpha: 0.85)
+          : cs.surface.withValues(alpha: 0.65),
+      side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
       visualDensity: VisualDensity.compact,
       onPressed: onTap,
     );
@@ -828,146 +828,158 @@ class _ParamsBottomSheetState extends State<_ParamsBottomSheet> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.68,
-      minChildSize: 0.45,
-      maxChildSize: 0.9,
-      builder: (_, scrollCtrl) => ListView(
-        controller: scrollCtrl,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        children: [
-          Text(
-            '模拟参数配置',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-
-          // Card 1: Speed Fluctuation
-          _SectionCard(
-            title: '速度范围浮动',
-            subtitle:
-                '${_cfg.minSpeedMps.toStringAsFixed(1)} ~ ${_cfg.maxSpeedMps.toStringAsFixed(1)} m/s  (${formatPace(_cfg.maxSpeedMps)} ~ ${formatPace(_cfg.minSpeedMps)})',
-            icon: Icons.speed_rounded,
-            child: Column(
-              children: [
-                RangeSlider(
-                  min: 0.4,
-                  max: 20.0,
-                  divisions: 98,
-                  values: RangeValues(
-                    _cfg.minSpeedMps.clamp(0.4, 20.0),
-                    _cfg.maxSpeedMps.clamp(0.4, 20.0),
-                  ),
-                  onChanged: (v) => _update(_cfg.copyWith(minSpeedMps: v.start, maxSpeedMps: v.end)),
+    return GlassSurface(
+      borderRadius: 28,
+      blurSigma: 26,
+      opacity: 0.88,
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.68,
+        minChildSize: 0.45,
+        maxChildSize: 0.9,
+        builder: (_, scrollCtrl) => ListView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    _PresetChip('步行', 1.0, 1.6, _cfg, _update),
-                    _PresetChip('慢跑', 2.4, 3.4, _cfg, _update),
-                    _PresetChip('快跑', 3.6, 4.8, _cfg, _update),
-                    _PresetChip('骑行', 5.0, 7.6, _cfg, _update),
-                    _PresetChip('驾车', 11.0, 16.0, _cfg, _update),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Card 2: Random Lateral Drift
-          _SectionCard(
-            title: '路线随机小幅偏移',
-            subtitle: _cfg.driftEnabled
-                ? '在原路线两侧 ±${_cfg.maxDriftMeters.toStringAsFixed(1)} 米内平滑摆动'
-                : '已关闭（严格沿原路线移动）',
-            icon: Icons.waves_rounded,
-            trailing: Switch(
-              value: _cfg.driftEnabled,
-              onChanged: (v) => _update(_cfg.copyWith(driftEnabled: v)),
-            ),
-            child: _cfg.driftEnabled
-                ? Slider(
-                    min: 0.5,
-                    max: 15.0,
-                    divisions: 29,
-                    value: _cfg.maxDriftMeters.clamp(0.5, 15.0),
-                    label: '±${_cfg.maxDriftMeters.toStringAsFixed(1)} m',
-                    onChanged: (v) => _update(_cfg.copyWith(maxDriftMeters: v)),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          const SizedBox(height: 12),
-
-          // Card 3: Loop Mode
-          _SectionCard(
-            title: '路线循环方式',
-            subtitle: '控制到达路线终点后的行为',
-            icon: Icons.repeat_rounded,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: SegmentedButton<LoopModeType>(
-                segments: const [
-                  ButtonSegment(value: LoopModeType.once, label: Text('单次')),
-                  ButtonSegment(value: LoopModeType.loop, label: Text('循环')),
-                  ButtonSegment(value: LoopModeType.pingPong, label: Text('往返')),
-                ],
-                selected: {_cfg.loopMode},
-                onSelectionChanged: (s) => _update(_cfg.copyWith(loopMode: s.first)),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-
-          // Card 4: Step Cadence (ROOT Mode)
-          _SectionCard(
-            title: '模拟步频（ROOT 模式）',
-            subtitle: _cfg.cadenceEnabled
-                ? '${_cfg.minCadenceSpm} ~ ${_cfg.maxCadenceSpm} 步/分'
-                : (_cfg.runMode == RunModeType.root ? '已关闭' : '需在设置中开启 ROOT / LSPosed 模式'),
-            icon: Icons.directions_run_rounded,
-            trailing: Switch(
-              value: _cfg.cadenceEnabled,
-              onChanged: (v) => _update(_cfg.copyWith(cadenceEnabled: v)),
+            Text(
+              '模拟参数配置',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
-            child: _cfg.cadenceEnabled
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 12),
+
+            _SectionCard(
+              title: '速度范围浮动',
+              subtitle:
+                  '${_cfg.minSpeedMps.toStringAsFixed(1)} ~ ${_cfg.maxSpeedMps.toStringAsFixed(1)} m/s  (${formatPace(_cfg.maxSpeedMps)} ~ ${formatPace(_cfg.minSpeedMps)})',
+              icon: Icons.speed_rounded,
+              child: Column(
+                children: [
+                  RangeSlider(
+                    min: 0.4,
+                    max: 20.0,
+                    divisions: 98,
+                    values: RangeValues(
+                      _cfg.minSpeedMps.clamp(0.4, 20.0),
+                      _cfg.maxSpeedMps.clamp(0.4, 20.0),
+                    ),
+                    onChanged: (v) => _update(_cfg.copyWith(minSpeedMps: v.start, maxSpeedMps: v.end)),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
-                      RangeSlider(
-                        min: 80,
-                        max: 220,
-                        divisions: 28,
-                        values: RangeValues(
-                          _cfg.minCadenceSpm.toDouble().clamp(80, 220),
-                          _cfg.maxCadenceSpm.toDouble().clamp(80, 220),
-                        ),
-                        onChanged: (v) => _update(
-                          _cfg.copyWith(
-                            minCadenceSpm: v.start.round(),
-                            maxCadenceSpm: v.end.round(),
-                          ),
-                        ),
-                      ),
-                      if (_cfg.runMode != RunModeType.root || !widget.rootStatus.xposedActive)
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: cs.errorContainer.withValues(alpha: 0.6),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '提示：当前未激活 LSPosed 模块或未切换 ROOT 模式，开启后将在“设置”中引导配置。',
-                            style: TextStyle(fontSize: 11.5, color: cs.onErrorContainer),
-                          ),
-                        ),
+                      _PresetChip('步行', 1.0, 1.6, _cfg, _update),
+                      _PresetChip('慢跑', 2.4, 3.4, _cfg, _update),
+                      _PresetChip('快跑', 3.6, 4.8, _cfg, _update),
+                      _PresetChip('骑行', 5.0, 7.6, _cfg, _update),
+                      _PresetChip('驾车', 11.0, 16.0, _cfg, _update),
                     ],
-                  )
-                : const SizedBox.shrink(),
-          ),
-        ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            _SectionCard(
+              title: '路线随机小幅偏移',
+              subtitle: _cfg.driftEnabled
+                  ? '在原路线两侧 ±${_cfg.maxDriftMeters.toStringAsFixed(1)} 米内平滑摆动'
+                  : '已关闭（严格沿原路线移动）',
+              icon: Icons.waves_rounded,
+              trailing: Switch(
+                value: _cfg.driftEnabled,
+                onChanged: (v) => _update(_cfg.copyWith(driftEnabled: v)),
+              ),
+              child: _cfg.driftEnabled
+                  ? Slider(
+                      min: 0.5,
+                      max: 15.0,
+                      divisions: 29,
+                      value: _cfg.maxDriftMeters.clamp(0.5, 15.0),
+                      label: '±${_cfg.maxDriftMeters.toStringAsFixed(1)} m',
+                      onChanged: (v) => _update(_cfg.copyWith(maxDriftMeters: v)),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            const SizedBox(height: 12),
+
+            _SectionCard(
+              title: '路线循环方式',
+              subtitle: '控制到达路线终点后的行为',
+              icon: Icons.repeat_rounded,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SegmentedButton<LoopModeType>(
+                  segments: const [
+                    ButtonSegment(value: LoopModeType.once, label: Text('单次')),
+                    ButtonSegment(value: LoopModeType.loop, label: Text('循环')),
+                    ButtonSegment(value: LoopModeType.pingPong, label: Text('往返')),
+                  ],
+                  selected: {_cfg.loopMode},
+                  onSelectionChanged: (s) => _update(_cfg.copyWith(loopMode: s.first)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            _SectionCard(
+              title: '模拟步频（ROOT 模式）',
+              subtitle: _cfg.cadenceEnabled
+                  ? '${_cfg.minCadenceSpm} ~ ${_cfg.maxCadenceSpm} 步/分'
+                  : (_cfg.runMode == RunModeType.root ? '已关闭' : '需在设置中开启 ROOT / LSPosed 模式'),
+              icon: Icons.directions_run_rounded,
+              trailing: Switch(
+                value: _cfg.cadenceEnabled,
+                onChanged: (v) => _update(_cfg.copyWith(cadenceEnabled: v)),
+              ),
+              child: _cfg.cadenceEnabled
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        RangeSlider(
+                          min: 80,
+                          max: 220,
+                          divisions: 28,
+                          values: RangeValues(
+                            _cfg.minCadenceSpm.toDouble().clamp(80, 220),
+                            _cfg.maxCadenceSpm.toDouble().clamp(80, 220),
+                          ),
+                          onChanged: (v) => _update(
+                            _cfg.copyWith(
+                              minCadenceSpm: v.start.round(),
+                              maxCadenceSpm: v.end.round(),
+                            ),
+                          ),
+                        ),
+                        if (_cfg.runMode != RunModeType.root || !widget.rootStatus.xposedActive)
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: cs.errorContainer.withValues(alpha: 0.7),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '提示：当前未激活 LSPosed 模块或未切换 ROOT 模式，开启后请在「设置」页完成配置。',
+                              style: TextStyle(fontSize: 11.5, color: cs.onErrorContainer),
+                            ),
+                          ),
+                      ],
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -994,7 +1006,7 @@ class _SectionCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
+        color: cs.surfaceContainerLow.withValues(alpha: 0.78),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
       ),

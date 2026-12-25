@@ -52,6 +52,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
+import android.os.PowerManager
+import com.stride.location.util.StrideLogger
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +63,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
 
@@ -71,6 +76,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_IMPORT_GPX = 2001
         private const val REQ_EXPORT_GPX = 2002
         private const val REQ_PERMISSIONS = 2003
+        private const val REQ_EXPORT_LOG = 2004
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -91,6 +97,7 @@ class MainActivity : FlutterActivity() {
     private var pendingRoutePlanResult: MethodChannel.Result? = null
     private var pendingImportResult: MethodChannel.Result? = null
     private var pendingExportResult: MethodChannel.Result? = null
+    private var pendingExportLogResult: MethodChannel.Result? = null
     private var pendingExportRouteId: Long = -1L
 
     private var currentCity: String = "全国"
@@ -519,6 +526,43 @@ class MainActivity : FlutterActivity() {
                 }.getOrDefault(false)
                 result.success(ok)
             }
+            "getLogs" -> {
+                result.success(StrideLogger.getRecentLogs(150))
+            }
+            "clearLogs" -> {
+                StrideLogger.clear()
+                result.success(true)
+            }
+            "exportLogs" -> {
+                pendingExportLogResult = result
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, "stride_log_$stamp.txt")
+                }
+                startActivityForResult(intent, REQ_EXPORT_LOG)
+            }
+            "isIgnoringBatteryOptimizations" -> {
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                result.success(pm.isIgnoringBatteryOptimizations(packageName))
+            }
+            "requestIgnoreBatteryOptimizations" -> {
+                val ok = runCatching {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                    StrideLogger.info("KEEPALIVE", "Opened battery optimization exemption dialog")
+                    true
+                }.getOrElse {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        true
+                    }.getOrDefault(false)
+                }
+                result.success(ok)
+            }
             else -> result.notImplemented()
         }
     }
@@ -578,6 +622,21 @@ class MainActivity : FlutterActivity() {
                     val route = StrideApplication.instance.routeStore.getById(routeId) ?: return@runCatching false
                     val gpx = GpxUtils.exportToGpx(route.name, route.points)
                     contentResolver.openOutputStream(uri)?.use { it.write(gpx.toByteArray(Charsets.UTF_8)) }
+                    true
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) { cb?.success(ok) }
+            }
+        } else if (requestCode == REQ_EXPORT_LOG) {
+            val cb = pendingExportLogResult
+            pendingExportLogResult = null
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                cb?.success(false)
+                return
+            }
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    val content = StrideLogger.getAllLogs()
+                    contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
                     true
                 }.getOrDefault(false)
                 withContext(Dispatchers.Main) { cb?.success(ok) }

@@ -20,6 +20,7 @@ class StrideApplication : Application() {
         instance = this
         prefs = StridePrefs(this)
         routeStore = RouteStore(this)
+        com.stride.location.util.StrideLogger.init(this)
 
         SDKInitializer.setAgreePrivacy(this, true)
         LocationClient.setAgreePrivacy(true)

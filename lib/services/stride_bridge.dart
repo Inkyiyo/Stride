@@ -186,4 +186,22 @@ class StrideBridge {
   static Future<bool> openDeveloperOptions() async {
     return (await _method.invokeMethod<bool>('openDeveloperOptions')) ?? false;
   }
+
+  static Future<String> getLogs() async {
+    return (await _method.invokeMethod<String>('getLogs')) ?? '';
+  }
+
+  static Future<void> clearLogs() => _method.invokeMethod('clearLogs');
+
+  static Future<bool> exportLogs() async {
+    return (await _method.invokeMethod<bool>('exportLogs')) ?? false;
+  }
+
+  static Future<bool> isIgnoringBatteryOptimizations() async {
+    return (await _method.invokeMethod<bool>('isIgnoringBatteryOptimizations')) ?? false;
+  }
+
+  static Future<bool> requestIgnoreBatteryOptimizations() async {
+    return (await _method.invokeMethod<bool>('requestIgnoreBatteryOptimizations')) ?? false;
+  }
 }
