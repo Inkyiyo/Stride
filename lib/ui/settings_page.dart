@@ -51,7 +51,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _logPreview = '';
   bool _loadingLogs = false;
-  String _versionName = '2.4.0';
+  String _versionName = '2.4.1';
   String _githubRepoUrl = 'https://github.com/Inkyiyo/Stride';
   String _gitlabRepoUrl = 'https://gitlab.com/inkyiyo/stride';
   String _deviceAbi = 'arm64-v8a';
@@ -245,7 +245,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final info = await StrideBridge.getAppInfo();
     if (!mounted) return;
     setState(() {
-      _versionName = info['versionName'] ?? '2.4.0';
+      _versionName = info['versionName'] ?? '2.4.1';
       _githubRepoUrl = info['repoUrl'] ?? 'https://github.com/Inkyiyo/Stride';
       _gitlabRepoUrl = info['gitlabRepoUrl'] ?? 'https://gitlab.com/inkyiyo/stride';
       _deviceAbi = info['abi'] ?? 'arm64-v8a';

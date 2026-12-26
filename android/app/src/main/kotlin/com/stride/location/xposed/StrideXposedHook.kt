@@ -1,9 +1,15 @@
 package com.stride.location.xposed
 
+import android.content.pm.PackageManager
 import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorEventListener2
 import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
@@ -27,6 +33,9 @@ import kotlin.math.sin
  * 3. Overrides Location coordinates in target apps with Stride's live WGS84 coordinates.
  * 4. Actively synthesizes step cadence (TYPE_STEP_COUNTER, TYPE_STEP_DETECTOR) AND realistic
  *    running stride waves on TYPE_ACCELEROMETER even when the phone is completely stationary.
+ * 5. Virtualizes TYPE_STEP_COUNTER / TYPE_STEP_DETECTOR hardware sensors & PackageManager
+ *    system features on emulators (e.g. MuMu) or devices lacking physical pedometers so apps
+ *    like Alipay/WeChat/Keep recognize step sensors and receive live simulated steps.
  */
 class StrideXposedHook : IXposedHookLoadPackage {
 
@@ -46,6 +55,9 @@ class StrideXposedHook : IXposedHookLoadPackage {
         const val KEY_TOTAL_STEPS = "total_steps"
         const val KEY_CADENCE_SPM = "cadence_spm"
         const val KEY_UPDATED_AT = "updated_at"
+
+        private const val VIRTUAL_HANDLE_STEP_COUNTER = 90019
+        private const val VIRTUAL_HANDLE_STEP_DETECTOR = 90018
     }
 
     private data class RegisteredSensor(
@@ -54,17 +66,54 @@ class StrideXposedHook : IXposedHookLoadPackage {
         val sensorType: Int
     )
 
+    private data class VirtualListenerRegistration(
+        val listener: SensorEventListener,
+        val sensor: Sensor,
+        val handler: Handler?
+    )
+
     private val prefs: XSharedPreferences by lazy {
         XSharedPreferences(MODULE_PACKAGE, HOOK_PREFS_NAME).apply {
             makeWorldReadable()
         }
     }
 
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    private val virtualStepCounterSensor: Sensor? by lazy {
+        createVirtualSensor(
+            type = Sensor.TYPE_STEP_COUNTER,
+            stringType = Sensor.STRING_TYPE_STEP_COUNTER,
+            name = "Stride Virtual Step Counter",
+            handle = VIRTUAL_HANDLE_STEP_COUNTER,
+            maxRange = 1.0e7f,
+            flags = 2 // REPORTING_MODE_ON_CHANGE (1 << 1)
+        )
+    }
+
+    private val virtualStepDetectorSensor: Sensor? by lazy {
+        createVirtualSensor(
+            type = Sensor.TYPE_STEP_DETECTOR,
+            stringType = Sensor.STRING_TYPE_STEP_DETECTOR,
+            name = "Stride Virtual Step Detector",
+            handle = VIRTUAL_HANDLE_STEP_DETECTOR,
+            maxRange = 1.0f,
+            flags = 6 // REPORTING_MODE_SPECIAL_TRIGGER (3 << 1)
+        )
+    }
+
     private val activeSensors = ConcurrentHashMap<String, RegisteredSensor>()
+    private val virtualListeners = ConcurrentHashMap<String, VirtualListenerRegistration>()
     private val syntheticDispatch = ThreadLocal.withInitial { false }
 
     @Volatile
     private var hardwareStepBaseline: Float = 0f
+
+    @Volatile
+    private var virtualAccumulatedSteps: Long = 0L
+
+    @Volatile
+    private var lastPrefsTotalSteps: Long = -1L
 
     @Volatile
     private var lastDispatchedStepCount: Long = -1L
@@ -83,6 +132,7 @@ class StrideXposedHook : IXposedHookLoadPackage {
 
         try {
             hookLocation()
+            hookVirtualStepFeatures(lpparam)
             hookStepSensors(lpparam)
         } catch (t: Throwable) {
             XposedBridge.log("StrideXposedHook error in ${lpparam.packageName}: ${t.message}")
@@ -108,6 +158,307 @@ class StrideXposedHook : IXposedHookLoadPackage {
         if (!prefs.getBoolean(KEY_ROOT_MODE, false)) return false
         val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
         return System.currentTimeMillis() - updatedAt < 30_000L
+    }
+
+    private fun isVirtualStepSensor(sensor: Sensor?): Boolean {
+        if (sensor == null) return false
+        val handle = runCatching { XposedHelpers.callMethod(sensor, "getHandle") as Int }.getOrDefault(-1)
+        return handle == VIRTUAL_HANDLE_STEP_COUNTER || handle == VIRTUAL_HANDLE_STEP_DETECTOR
+    }
+
+    private fun createVirtualSensor(
+        type: Int,
+        stringType: String,
+        name: String,
+        handle: Int,
+        maxRange: Float,
+        flags: Int
+    ): Sensor? {
+        return try {
+            val sensor = try {
+                XposedHelpers.newInstance(Sensor::class.java) as Sensor
+            } catch (_: Throwable) {
+                val unsafeClass = Class.forName("sun.misc.Unsafe")
+                val theUnsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+                val alloc = unsafeClass.getMethod("allocateInstance", Class::class.java)
+                alloc.invoke(theUnsafe, Sensor::class.java) as Sensor
+            }
+            runCatching { XposedHelpers.setObjectField(sensor, "mName", name) }
+            runCatching { XposedHelpers.setObjectField(sensor, "mVendor", "Google") }
+            runCatching { XposedHelpers.setIntField(sensor, "mVersion", 1) }
+            runCatching { XposedHelpers.setIntField(sensor, "mHandle", handle) }
+            runCatching { XposedHelpers.setIntField(sensor, "mType", type) }
+            runCatching { XposedHelpers.setFloatField(sensor, "mMaxRange", maxRange) }
+            runCatching { XposedHelpers.setFloatField(sensor, "mResolution", 1.0f) }
+            runCatching { XposedHelpers.setFloatField(sensor, "mPower", 0.5f) }
+            runCatching { XposedHelpers.setIntField(sensor, "mMinDelay", 0) }
+            runCatching { XposedHelpers.setIntField(sensor, "mFifoReservedEventCount", 0) }
+            runCatching { XposedHelpers.setIntField(sensor, "mFifoMaxEventCount", 1000) }
+            runCatching { XposedHelpers.setObjectField(sensor, "mStringType", stringType) }
+            runCatching { XposedHelpers.setObjectField(sensor, "mRequiredPermission", "") }
+            runCatching { XposedHelpers.setIntField(sensor, "mMaxDelay", 0) }
+            runCatching { XposedHelpers.setIntField(sensor, "mFlags", flags) }
+            sensor
+        } catch (t: Throwable) {
+            XposedBridge.log("StrideXposedHook createVirtualSensor($type) failed: ${t.message}")
+            null
+        }
+    }
+
+    private fun createSensorEvent(sensor: Sensor, values: FloatArray, timestampNanos: Long): SensorEvent? {
+        return try {
+            val event = try {
+                XposedHelpers.newInstance(SensorEvent::class.java, values.size) as SensorEvent
+            } catch (_: Throwable) {
+                try {
+                    XposedHelpers.newInstance(
+                        SensorEvent::class.java,
+                        sensor,
+                        SensorManager.SENSOR_STATUS_ACCURACY_HIGH,
+                        timestampNanos,
+                        values.copyOf()
+                    ) as SensorEvent
+                } catch (_: Throwable) {
+                    val unsafeClass = Class.forName("sun.misc.Unsafe")
+                    val theUnsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+                    val alloc = unsafeClass.getMethod("allocateInstance", Class::class.java)
+                    (alloc.invoke(theUnsafe, SensorEvent::class.java) as SensorEvent).also { ev ->
+                        XposedHelpers.setObjectField(ev, "values", values.copyOf())
+                    }
+                }
+            }
+            event.sensor = sensor
+            event.accuracy = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+            event.timestamp = timestampNanos
+            for (i in values.indices) {
+                if (i < event.values.size) event.values[i] = values[i]
+            }
+            event
+        } catch (t: Throwable) {
+            XposedBridge.log("StrideXposedHook createSensorEvent failed: ${t.message}")
+            null
+        }
+    }
+
+    /**
+     * Ensures emulators (e.g. MuMu) and devices without physical pedometers report
+     * FEATURE_SENSOR_STEP_COUNTER / FEATURE_SENSOR_STEP_DETECTOR and provide virtual
+     * Sensor instances via SensorManager. Real phones with physical sensors keep using hardware.
+     */
+    private fun hookVirtualStepFeatures(lpparam: XC_LoadPackage.LoadPackageParam) {
+        // 1. PackageManager.hasSystemFeature(...)
+        try {
+            val appPmClass = XposedHelpers.findClass(
+                "android.app.ApplicationPackageManager",
+                lpparam.classLoader
+            )
+            val featureHook = object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if (param.result == true) return
+                    val feature = param.args.firstOrNull() as? String ?: return
+                    if (feature == PackageManager.FEATURE_SENSOR_STEP_COUNTER ||
+                        feature == PackageManager.FEATURE_SENSOR_STEP_DETECTOR
+                    ) {
+                        param.result = true
+                    }
+                }
+            }
+            XposedBridge.hookAllMethods(appPmClass, "hasSystemFeature", featureHook)
+        } catch (t: Throwable) {
+            XposedBridge.log("StrideXposedHook hasSystemFeature hook skipped: ${t.message}")
+        }
+
+        // 2. SensorManager.getDefaultSensor(...) -> return virtual sensor only if hardware returned null
+        try {
+            XposedBridge.hookAllMethods(
+                SensorManager::class.java,
+                "getDefaultSensor",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (param.result != null) return
+                        val type = param.args.firstOrNull() as? Int ?: return
+                        when (type) {
+                            Sensor.TYPE_STEP_COUNTER -> virtualStepCounterSensor?.let { param.result = it }
+                            Sensor.TYPE_STEP_DETECTOR -> virtualStepDetectorSensor?.let { param.result = it }
+                        }
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XposedBridge.log("StrideXposedHook getDefaultSensor hook skipped: ${t.message}")
+        }
+
+        // 3. SensorManager.getSensorList(int type) -> append virtual step sensors if missing
+        try {
+            XposedHelpers.findAndHookMethod(
+                SensorManager::class.java,
+                "getSensorList",
+                Int::class.javaPrimitiveType,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val type = param.args[0] as? Int ?: return
+                        if (type != Sensor.TYPE_STEP_COUNTER &&
+                            type != Sensor.TYPE_STEP_DETECTOR &&
+                            type != Sensor.TYPE_ALL
+                        ) {
+                            return
+                        }
+                        @Suppress("UNCHECKED_CAST")
+                        val orig = (param.result as? List<Sensor>) ?: emptyList()
+                        var list: MutableList<Sensor>? = null
+
+                        if ((type == Sensor.TYPE_STEP_COUNTER || type == Sensor.TYPE_ALL) &&
+                            orig.none { it.type == Sensor.TYPE_STEP_COUNTER }
+                        ) {
+                            virtualStepCounterSensor?.let { vs ->
+                                if (list == null) list = ArrayList(orig)
+                                list!!.add(vs)
+                            }
+                        }
+                        if ((type == Sensor.TYPE_STEP_DETECTOR || type == Sensor.TYPE_ALL) &&
+                            orig.none { it.type == Sensor.TYPE_STEP_DETECTOR }
+                        ) {
+                            virtualStepDetectorSensor?.let { vs ->
+                                if (list == null) list = ArrayList(orig)
+                                list!!.add(vs)
+                            }
+                        }
+                        if (list != null) {
+                            param.result = list
+                        }
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XposedBridge.log("StrideXposedHook getSensorList hook skipped: ${t.message}")
+        }
+
+        // 4. Intercept SystemSensorManager.registerListenerImpl / unregisterListenerImpl / flushImpl for virtual sensors
+        try {
+            val sysSmClass = XposedHelpers.findClass(
+                "android.hardware.SystemSensorManager",
+                lpparam.classLoader
+            )
+
+            XposedBridge.hookAllMethods(
+                sysSmClass,
+                "registerListenerImpl",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val listener = param.args.getOrNull(0) as? SensorEventListener ?: return
+                        val sensor = param.args.getOrNull(1) as? Sensor ?: return
+                        if (!isVirtualStepSensor(sensor)) return
+
+                        val handler = param.args.getOrNull(3) as? Handler
+                        val key = "${System.identityHashCode(listener)}:${sensor.type}"
+                        val reg = VirtualListenerRegistration(listener, sensor, handler)
+                        virtualListeners[key] = reg
+                        ensureSynthesisLoopRunning()
+
+                        // Immediately return true so native SensorService never rejects our virtual handle
+                        param.result = true
+
+                        // Deliver an immediate initial step reading for TYPE_STEP_COUNTER (matches real hardware behavior)
+                        if (sensor.type == Sensor.TYPE_STEP_COUNTER) {
+                            val currentCount = currentVirtualStepTotal().toFloat()
+                            dispatchToVirtualListener(reg, floatArrayOf(currentCount), SystemClock.elapsedRealtimeNanos())
+                        }
+                    }
+                }
+            )
+
+            XposedBridge.hookAllMethods(
+                sysSmClass,
+                "unregisterListenerImpl",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val listener = param.args.getOrNull(0) as? SensorEventListener ?: return
+                        val sensor = param.args.getOrNull(1) as? Sensor
+                        val idPrefix = "${System.identityHashCode(listener)}:"
+                        if (sensor == null) {
+                            virtualListeners.keys.removeAll { it.startsWith(idPrefix) }
+                        } else if (isVirtualStepSensor(sensor)) {
+                            virtualListeners.remove("$idPrefix${sensor.type}")
+                            param.result = null
+                        }
+                    }
+                }
+            )
+
+            XposedBridge.hookAllMethods(
+                sysSmClass,
+                "flushImpl",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val listener = param.args.getOrNull(0) as? SensorEventListener ?: return
+                        val idPrefix = "${System.identityHashCode(listener)}:"
+                        val matching = virtualListeners.entries
+                            .filter { it.key.startsWith(idPrefix) }
+                            .map { it.value }
+                        if (matching.isEmpty()) return
+
+                        val nowNanos = SystemClock.elapsedRealtimeNanos()
+                        for (reg in matching) {
+                            if (reg.sensor.type == Sensor.TYPE_STEP_COUNTER) {
+                                val currentCount = currentVirtualStepTotal().toFloat()
+                                dispatchToVirtualListener(reg, floatArrayOf(currentCount), nowNanos)
+                            }
+                            if (reg.listener is SensorEventListener2) {
+                                val targetHandler = reg.handler ?: mainHandler
+                                targetHandler.post {
+                                    runCatching { reg.listener.onFlushCompleted(reg.sensor) }
+                                }
+                            }
+                        }
+                        param.result = true
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XposedBridge.log("StrideXposedHook virtual listener hook skipped: ${t.message}")
+        }
+    }
+
+    private fun currentVirtualStepTotal(): Long {
+        if (isMockEnabled() && prefs.getBoolean(KEY_CADENCE_ENABLED, false)) {
+            val prefsSteps = prefs.getLong(KEY_TOTAL_STEPS, 0L)
+            syncVirtualAccumulator(prefsSteps)
+        }
+        return virtualAccumulatedSteps
+    }
+
+    /**
+     * Keeps virtual step counter strictly monotonic across multiple Stride simulation sessions
+     * (since real Android TYPE_STEP_COUNTER only increases since device boot).
+     */
+    @Synchronized
+    private fun syncVirtualAccumulator(prefsTotalSteps: Long): Long {
+        if (prefsTotalSteps <= 0L) {
+            lastPrefsTotalSteps = prefsTotalSteps
+            return virtualAccumulatedSteps
+        }
+        val delta = when {
+            lastPrefsTotalSteps < 0L -> prefsTotalSteps
+            prefsTotalSteps >= lastPrefsTotalSteps -> prefsTotalSteps - lastPrefsTotalSteps
+            else -> prefsTotalSteps // New simulation session restarted from 0
+        }
+        if (delta > 0L) {
+            virtualAccumulatedSteps += delta
+        }
+        lastPrefsTotalSteps = prefsTotalSteps
+        return virtualAccumulatedSteps
+    }
+
+    private fun dispatchToVirtualListener(
+        reg: VirtualListenerRegistration,
+        values: FloatArray,
+        timestampNanos: Long
+    ) {
+        val event = createSensorEvent(reg.sensor, values, timestampNanos) ?: return
+        val targetHandler = reg.handler ?: mainHandler
+        targetHandler.post {
+            runCatching { reg.listener.onSensorChanged(event) }
+        }
     }
 
     private fun hookLocation() {
@@ -200,7 +551,7 @@ class StrideXposedHook : IXposedHookLoadPackage {
                 lpparam.classLoader
             )
 
-            // 1. Track sensor registrations so we can actively push events even when device is stationary
+            // 1. Track real sensor registrations so we can actively push events even when device is stationary
             XposedHelpers.findAndHookMethod(
                 baseQueueClass,
                 "addSensor",
@@ -211,6 +562,7 @@ class StrideXposedHook : IXposedHookLoadPackage {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         if (!eventQueueClass.isInstance(param.thisObject)) return
                         val sensor = param.args[0] as? Sensor ?: return
+                        if (isVirtualStepSensor(sensor)) return
                         val type = sensor.type
                         if (type != Sensor.TYPE_STEP_COUNTER &&
                             type != Sensor.TYPE_STEP_DETECTOR &&
@@ -314,7 +666,7 @@ class StrideXposedHook : IXposedHookLoadPackage {
     }
 
     private fun runSynthesisTick() {
-        if (activeSensors.isEmpty()) return
+        if (activeSensors.isEmpty() && virtualListeners.isEmpty()) return
         if (!isMockEnabled()) return
         if (!prefs.getBoolean(KEY_CADENCE_ENABLED, false)) return
 
@@ -326,15 +678,22 @@ class StrideXposedHook : IXposedHookLoadPackage {
         val freqHz = (cadenceSpm.coerceIn(60, 240)) / 60.0
         phaseRad = (phaseRad + 2.0 * PI * freqHz * 0.1) % (2.0 * PI)
 
-        val stepAdvanced = totalSteps > lastDispatchedStepCount && totalSteps > 0L
-        if (stepAdvanced) {
+        val prevVirtualSteps = virtualAccumulatedSteps
+        val virtualTotal = syncVirtualAccumulator(totalSteps)
+
+        if (totalSteps < lastDispatchedStepCount) {
+            lastDispatchedStepCount = 0L
+        }
+        val stepAdvanced = (totalSteps > lastDispatchedStepCount && totalSteps > 0L) ||
+            (virtualTotal > prevVirtualSteps)
+        if (totalSteps > lastDispatchedStepCount) {
             lastDispatchedStepCount = totalSteps
         }
 
         val nowNanos = SystemClock.elapsedRealtimeNanos()
-        val entries = activeSensors.values.toList()
 
-        for (reg in entries) {
+        // Dispatch to real hardware event queues (phones with physical sensors)
+        for (reg in activeSensors.values.toList()) {
             when (reg.sensorType) {
                 Sensor.TYPE_STEP_COUNTER -> {
                     if (stepAdvanced) {
@@ -353,6 +712,20 @@ class StrideXposedHook : IXposedHookLoadPackage {
                         val vals = FloatArray(3)
                         writeSyntheticAccel(vals)
                         dispatchSynthetic(reg, vals, nowNanos)
+                    }
+                }
+            }
+        }
+
+        // Dispatch to virtual step sensor listeners (emulators like MuMu & pedometer-less devices)
+        if (stepAdvanced && virtualListeners.isNotEmpty()) {
+            for (vReg in virtualListeners.values.toList()) {
+                when (vReg.sensor.type) {
+                    Sensor.TYPE_STEP_COUNTER -> {
+                        dispatchToVirtualListener(vReg, floatArrayOf(virtualTotal.toFloat()), nowNanos)
+                    }
+                    Sensor.TYPE_STEP_DETECTOR -> {
+                        dispatchToVirtualListener(vReg, floatArrayOf(1.0f), nowNanos)
                     }
                 }
             }

@@ -1,7 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun readSecret(key: String, fallback: String = ""): String =
+    localProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(key)?.takeIf { it.isNotBlank() }
+        ?: fallback
+
+val strideStorePath = readSecret("STRIDE_STORE_FILE")
+val strideStoreFile = if (strideStorePath.isNotBlank()) file(strideStorePath) else null
+val hasStrideKeystore = strideStoreFile?.exists() == true
 
 android {
     namespace = "com.stride.location"
@@ -19,24 +35,32 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        manifestPlaceholders["BAIDU_MAP_AK"] = "zJlt072Taj8ERj2LehGymm0CEE46hMZr"
+        manifestPlaceholders["BAIDU_MAP_AK"] = readSecret("BAIDU_MAP_AK", "YOUR_BAIDU_MAP_AK")
     }
 
     signingConfigs {
-        create("strideUnified") {
-            storeFile = file("/home/antigravity/Stride/keystore/stride-release.jks")
-            storePassword = System.getenv("STRIDE_STORE_PASSWORD") ?: "stride2026"
-            keyAlias = System.getenv("STRIDE_KEY_ALIAS") ?: "stride"
-            keyPassword = System.getenv("STRIDE_KEY_PASSWORD") ?: "stride2026"
+        if (hasStrideKeystore) {
+            create("strideUnified") {
+                storeFile = strideStoreFile
+                storePassword = readSecret("STRIDE_STORE_PASSWORD")
+                keyAlias = readSecret("STRIDE_KEY_ALIAS")
+                keyPassword = readSecret("STRIDE_KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("strideUnified")
+            if (hasStrideKeystore) {
+                signingConfig = signingConfigs.getByName("strideUnified")
+            }
         }
         getByName("release") {
-            signingConfig = signingConfigs.getByName("strideUnified")
+            signingConfig = if (hasStrideKeystore) {
+                signingConfigs.getByName("strideUnified")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = false
             isShrinkResources = false
         }

@@ -209,7 +209,7 @@ class StrideBridge {
   static Future<Map<String, String>> getAppInfo() async {
     final res = await _method.invokeMethod<Map<dynamic, dynamic>>('getAppInfo');
     return {
-      'versionName': res?['versionName']?.toString() ?? '2.4.0',
+      'versionName': res?['versionName']?.toString() ?? '2.4.1',
       'repoUrl': res?['repoUrl']?.toString() ?? 'https://github.com/Inkyiyo/Stride',
       'gitlabRepoUrl': res?['gitlabRepoUrl']?.toString() ?? 'https://gitlab.com/inkyiyo/stride',
       'abi': res?['abi']?.toString() ?? 'arm64-v8a',
