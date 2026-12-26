@@ -641,6 +641,28 @@ class _MapPageState extends State<MapPage> {
                           ),
                           const SizedBox(width: 6),
                           _QuickActionChip(
+                            icon: switch (widget.config.loopMode) {
+                              LoopModeType.once => Icons.looks_one_rounded,
+                              LoopModeType.loop => Icons.repeat_rounded,
+                              LoopModeType.pingPong => Icons.swap_horiz_rounded,
+                            },
+                            label: switch (widget.config.loopMode) {
+                              LoopModeType.once => '单次',
+                              LoopModeType.loop => '循环跑圈',
+                              LoopModeType.pingPong => '往返',
+                            },
+                            tonal: widget.config.loopMode != LoopModeType.once,
+                            onTap: () {
+                              final next = switch (widget.config.loopMode) {
+                                LoopModeType.once => LoopModeType.loop,
+                                LoopModeType.loop => LoopModeType.pingPong,
+                                LoopModeType.pingPong => LoopModeType.once,
+                              };
+                              widget.onConfigChanged(widget.config.copyWith(loopMode: next));
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          _QuickActionChip(
                             icon: Icons.bookmark_add_rounded,
                             label: '保存',
                             tonal: true,
@@ -883,6 +905,41 @@ class _MapPageState extends State<MapPage> {
                 ),
             ],
           ),
+          if (snap.mode == SimMode.route &&
+              snap.progress >= 0.999 &&
+              widget.config.loopMode == LoopModeType.once)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.withValues(alpha: 0.55)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.flag_rounded, size: 15, color: Colors.amberAccent),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      '本圈已跑完 100%（单次模式停在终点）',
+                      style: TextStyle(color: Colors.amberAccent, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => widget.onConfigChanged(
+                      widget.config.copyWith(loopMode: LoopModeType.loop),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.amberAccent,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text('切为循环继续跑', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
           if (snap.mode == SimMode.route)
             SliderTheme(
               data: SliderTheme.of(context).copyWith(

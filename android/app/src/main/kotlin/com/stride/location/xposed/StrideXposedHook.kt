@@ -598,7 +598,7 @@ class StrideXposedHook : IXposedHookLoadPackage {
                 lpparam.classLoader
             )
 
-            // 1. Track real sensor registrations so we can actively push events even when device is stationary
+            // 1. Track real sensor registrations so we can actively push step & heading events
             XposedHelpers.findAndHookMethod(
                 baseQueueClass,
                 "addSensor",
@@ -611,12 +611,7 @@ class StrideXposedHook : IXposedHookLoadPackage {
                         val sensor = param.args[0] as? Sensor ?: return
                         if (isVirtualStepSensor(sensor)) return
                         val type = sensor.type
-                        if (type != Sensor.TYPE_STEP_COUNTER &&
-                            type != Sensor.TYPE_STEP_DETECTOR &&
-                            type != Sensor.TYPE_ACCELEROMETER
-                        ) {
-                            return
-                        }
+                        if (!isTrackedSensorType(type)) return
                         val handle = runCatching {
                             XposedHelpers.callMethod(sensor, "getHandle") as Int
                         }.getOrNull() ?: return
@@ -655,7 +650,7 @@ class StrideXposedHook : IXposedHookLoadPackage {
                 }
             )
 
-            // 2. Intercept real hardware dispatchSensorEvent to capture baseline & apply step offset
+            // 2. Intercept real hardware dispatchSensorEvent to align heading compass & apply step offset
             XposedHelpers.findAndHookMethod(
                 eventQueueClass,
                 "dispatchSensorEvent",
@@ -667,27 +662,46 @@ class StrideXposedHook : IXposedHookLoadPackage {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         if (syntheticDispatch.get() == true) return
                         if (!isMockEnabled()) return
-                        if (!prefs.getBoolean(KEY_CADENCE_ENABLED, false)) return
 
                         val handle = param.args[0] as Int
                         val values = param.args[1] as? FloatArray ?: return
                         if (values.isEmpty()) return
 
                         val sensor = resolveSensor(param.thisObject, handle) ?: return
-                        val simulatedSteps = prefs.getLong(KEY_TOTAL_STEPS, 0L)
+                        val cadenceEnabled = prefs.getBoolean(KEY_CADENCE_ENABLED, false)
+                        val bearingDeg = prefs.getFloat(KEY_BEARING, 0f)
 
+                        @Suppress("DEPRECATION")
                         when (sensor.type) {
                             Sensor.TYPE_STEP_COUNTER -> {
-                                hardwareStepBaseline = values[0]
-                                values[0] = hardwareStepBaseline + simulatedSteps.toFloat()
+                                if (cadenceEnabled) {
+                                    val simulatedSteps = prefs.getLong(KEY_TOTAL_STEPS, 0L)
+                                    hardwareStepBaseline = values[0]
+                                    values[0] = hardwareStepBaseline + simulatedSteps.toFloat()
+                                }
                             }
                             Sensor.TYPE_ACCELEROMETER -> {
                                 if (values.size >= 3) {
-                                    val cadenceSpm = prefs.getInt(KEY_CADENCE_SPM, 0)
+                                    val cadenceSpm = if (cadenceEnabled) prefs.getInt(KEY_CADENCE_SPM, 0) else 0
                                     if (cadenceSpm > 0) {
                                         writeSyntheticAccel(values)
+                                    } else {
+                                        // Keep phone gravity steady on +Z so compass fusion never wobbles
+                                        values[0] = 0f
+                                        values[1] = 0f
+                                        values[2] = 9.81f
                                     }
                                 }
+                            }
+                            Sensor.TYPE_MAGNETIC_FIELD -> {
+                                writeSyntheticMagnetic(values, bearingDeg)
+                            }
+                            Sensor.TYPE_ORIENTATION -> {
+                                writeSyntheticOrientation(values, bearingDeg)
+                            }
+                            Sensor.TYPE_ROTATION_VECTOR,
+                            Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+                                writeSyntheticRotationVector(values, bearingDeg)
                             }
                         }
                     }
@@ -696,6 +710,17 @@ class StrideXposedHook : IXposedHookLoadPackage {
         } catch (t: Throwable) {
             XposedBridge.log("StrideXposedHook sensor hook skipped: ${t.message}")
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isTrackedSensorType(type: Int): Boolean {
+        return type == Sensor.TYPE_STEP_COUNTER ||
+            type == Sensor.TYPE_STEP_DETECTOR ||
+            type == Sensor.TYPE_ACCELEROMETER ||
+            type == Sensor.TYPE_MAGNETIC_FIELD ||
+            type == Sensor.TYPE_ORIENTATION ||
+            type == Sensor.TYPE_ROTATION_VECTOR ||
+            type == Sensor.TYPE_GAME_ROTATION_VECTOR
     }
 
     @Synchronized
@@ -712,34 +737,39 @@ class StrideXposedHook : IXposedHookLoadPackage {
         }, 120L, 100L, TimeUnit.MILLISECONDS)
     }
 
+    @Suppress("DEPRECATION")
     private fun runSynthesisTick() {
         if (activeSensors.isEmpty() && virtualListeners.isEmpty()) return
         if (!isMockEnabled()) return
-        if (!prefs.getBoolean(KEY_CADENCE_ENABLED, false)) return
 
-        val cadenceSpm = prefs.getInt(KEY_CADENCE_SPM, 0)
-        val totalSteps = prefs.getLong(KEY_TOTAL_STEPS, 0L)
-        if (cadenceSpm <= 0 && totalSteps <= 0L) return
+        val cadenceEnabled = prefs.getBoolean(KEY_CADENCE_ENABLED, false)
+        val cadenceSpm = if (cadenceEnabled) prefs.getInt(KEY_CADENCE_SPM, 0) else 0
+        val totalSteps = if (cadenceEnabled) prefs.getLong(KEY_TOTAL_STEPS, 0L) else 0L
+        val bearingDeg = prefs.getFloat(KEY_BEARING, 0f)
 
         // Advance sinusoidal stride phase according to real cadence frequency (steps/sec)
-        val freqHz = (cadenceSpm.coerceIn(60, 240)) / 60.0
-        phaseRad = (phaseRad + 2.0 * PI * freqHz * 0.1) % (2.0 * PI)
+        if (cadenceSpm > 0) {
+            val freqHz = (cadenceSpm.coerceIn(60, 240)) / 60.0
+            phaseRad = (phaseRad + 2.0 * PI * freqHz * 0.1) % (2.0 * PI)
+        }
 
         val prevVirtualSteps = virtualAccumulatedSteps
-        val virtualTotal = syncVirtualAccumulator(totalSteps)
+        val virtualTotal = if (cadenceEnabled) syncVirtualAccumulator(totalSteps) else virtualAccumulatedSteps
 
         if (totalSteps < lastDispatchedStepCount) {
             lastDispatchedStepCount = 0L
         }
-        val stepAdvanced = (totalSteps > lastDispatchedStepCount && totalSteps > 0L) ||
-            (virtualTotal > prevVirtualSteps)
+        val stepAdvanced = cadenceEnabled && (
+            (totalSteps > lastDispatchedStepCount && totalSteps > 0L) ||
+                (virtualTotal > prevVirtualSteps)
+            )
         if (totalSteps > lastDispatchedStepCount) {
             lastDispatchedStepCount = totalSteps
         }
 
         val nowNanos = SystemClock.elapsedRealtimeNanos()
 
-        // Dispatch to real hardware event queues (phones with physical sensors)
+        // Dispatch to real hardware event queues (phones & emulator compass/accel sensors)
         for (reg in activeSensors.values.toList()) {
             when (reg.sensorType) {
                 Sensor.TYPE_STEP_COUNTER -> {
@@ -761,6 +791,22 @@ class StrideXposedHook : IXposedHookLoadPackage {
                         dispatchSynthetic(reg, vals, nowNanos)
                     }
                 }
+                Sensor.TYPE_MAGNETIC_FIELD -> {
+                    val vals = FloatArray(3)
+                    writeSyntheticMagnetic(vals, bearingDeg)
+                    dispatchSynthetic(reg, vals, nowNanos)
+                }
+                Sensor.TYPE_ORIENTATION -> {
+                    val vals = FloatArray(3)
+                    writeSyntheticOrientation(vals, bearingDeg)
+                    dispatchSynthetic(reg, vals, nowNanos)
+                }
+                Sensor.TYPE_ROTATION_VECTOR,
+                Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+                    val vals = FloatArray(5)
+                    writeSyntheticRotationVector(vals, bearingDeg)
+                    dispatchSynthetic(reg, vals, nowNanos)
+                }
             }
         }
 
@@ -780,10 +826,37 @@ class StrideXposedHook : IXposedHookLoadPackage {
     }
 
     private fun writeSyntheticAccel(out: FloatArray) {
-        // Realistic running gait vertical bounce + subtle lateral/fore-aft sway around 9.81 m/s^2
-        out[0] = (1.35 * sin(phaseRad * 0.5)).toFloat()
-        out[1] = (9.81 + 3.4 * sin(phaseRad) + 0.7 * cos(phaseRad * 2.0)).toFloat()
-        out[2] = (1.15 * cos(phaseRad)).toFloat()
+        // Keep gravity cleanly on +Z with vertical stride oscillation so compass fusion stays rock-steady
+        out[0] = (0.15 * sin(phaseRad * 0.5)).toFloat()
+        out[1] = (0.15 * cos(phaseRad)).toFloat()
+        out[2] = (9.81 + 2.2 * sin(phaseRad) + 0.4 * cos(phaseRad * 2.0)).toFloat()
+    }
+
+    private fun writeSyntheticMagnetic(out: FloatArray, bearingDeg: Float) {
+        if (out.size < 3) return
+        val rad = Math.toRadians(bearingDeg.toDouble())
+        // Horizontal geomagnetic field (~35 uT) rotated into device frame facing bearingDeg clockwise from North
+        out[0] = (-35.0 * sin(rad)).toFloat()
+        out[1] = (35.0 * cos(rad)).toFloat()
+        out[2] = -30.0f
+    }
+
+    private fun writeSyntheticOrientation(out: FloatArray, bearingDeg: Float) {
+        if (out.size < 3) return
+        out[0] = ((bearingDeg % 360f) + 360f) % 360f
+        out[1] = 0f
+        out[2] = 0f
+    }
+
+    private fun writeSyntheticRotationVector(out: FloatArray, bearingDeg: Float) {
+        if (out.size < 3) return
+        // Quaternion for clockwise azimuth bearingDeg around +Z in Android ENU frame
+        val half = -Math.toRadians(bearingDeg.toDouble()) / 2.0
+        out[0] = 0f
+        out[1] = 0f
+        out[2] = sin(half).toFloat()
+        if (out.size >= 4) out[3] = cos(half).toFloat()
+        if (out.size >= 5) out[4] = 0f
     }
 
     private fun dispatchSynthetic(reg: RegisteredSensor, values: FloatArray, timestampNanos: Long) {

@@ -44,7 +44,7 @@ class SimConfig {
     this.minCadenceSpm = 160,
     this.maxCadenceSpm = 180,
     this.linkCadenceToSpeed = true,
-    this.loopMode = LoopModeType.once,
+    this.loopMode = LoopModeType.pingPong,
     this.altitudeMeters = 35.0,
     this.updateIntervalMs = 500,
   });
@@ -99,7 +99,7 @@ class SimConfig {
       };
 
   factory SimConfig.fromMap(Map<dynamic, dynamic> m) {
-    final loopStr = m['loopMode']?.toString() ?? 'ONCE';
+    final loopStr = m['loopMode']?.toString() ?? 'PING_PONG';
     return SimConfig(
       runMode: m['runMode'] == 'ROOT' ? RunModeType.root : RunModeType.noroot,
       minSpeedMps: (m['minSpeedMps'] as num?)?.toDouble() ?? 2.4,
@@ -111,9 +111,9 @@ class SimConfig {
       maxCadenceSpm: (m['maxCadenceSpm'] as num?)?.toInt() ?? 180,
       linkCadenceToSpeed: (m['linkCadenceToSpeed'] as bool?) ?? true,
       loopMode: switch (loopStr) {
+        'ONCE' => LoopModeType.once,
         'LOOP' => LoopModeType.loop,
-        'PING_PONG' => LoopModeType.pingPong,
-        _ => LoopModeType.once,
+        _ => LoopModeType.pingPong,
       },
       altitudeMeters: (m['altitudeMeters'] as num?)?.toDouble() ?? 35.0,
       updateIntervalMs: (m['updateIntervalMs'] as num?)?.toInt() ?? 500,

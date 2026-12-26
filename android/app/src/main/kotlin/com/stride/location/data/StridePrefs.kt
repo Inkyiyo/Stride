@@ -36,7 +36,7 @@ class StridePrefs(context: Context) {
 
     fun loadConfig(): SimulationConfig {
         val runModeName = appPrefs.getString("run_mode", RunMode.NOROOT.name) ?: RunMode.NOROOT.name
-        val loopModeName = appPrefs.getString("loop_mode", LoopMode.ONCE.name) ?: LoopMode.ONCE.name
+        val loopModeName = appPrefs.getString("loop_mode", LoopMode.PING_PONG.name) ?: LoopMode.PING_PONG.name
         return SimulationConfig(
             mode = SimulationMode.SINGLE_POINT,
             runMode = runCatching { RunMode.valueOf(runModeName) }.getOrDefault(RunMode.NOROOT),
@@ -49,7 +49,7 @@ class StridePrefs(context: Context) {
             minCadenceSpm = appPrefs.getInt("min_cadence_spm", 160),
             maxCadenceSpm = appPrefs.getInt("max_cadence_spm", 180),
             linkCadenceToSpeed = appPrefs.getBoolean("link_cadence_to_speed", true),
-            loopMode = runCatching { LoopMode.valueOf(loopModeName) }.getOrDefault(LoopMode.ONCE),
+            loopMode = runCatching { LoopMode.valueOf(loopModeName) }.getOrDefault(LoopMode.PING_PONG),
             altitudeMeters = appPrefs.getFloat("altitude_meters", 35f).toDouble(),
             accuracyMeters = appPrefs.getFloat("accuracy_meters", 4.5f),
             updateIntervalMs = appPrefs.getLong("update_interval_ms", 500L)

@@ -44,6 +44,7 @@ class RouteSimulator(
     private var totalDistanceTraveled = 0.0
     private var forward = true
     private var finished = false
+    private var smoothedBearing: Float? = null
 
     // Smooth speed fluctuation state (mean-reverting target interpolation)
     private var currentSpeedMps: Double
@@ -88,6 +89,16 @@ class RouteSimulator(
 
     fun updateConfig(newConfig: SimulationConfig) {
         this.config = newConfig
+        // If user switched from ONCE to LOOP/PING_PONG after reaching 100%, resume seamlessly
+        if (finished && newConfig.loopMode != LoopMode.ONCE) {
+            finished = false
+            if (newConfig.loopMode == LoopMode.LOOP) {
+                currentDistanceAlongRoute = 0.0
+                forward = true
+            } else if (newConfig.loopMode == LoopMode.PING_PONG) {
+                forward = false
+            }
+        }
     }
 
     fun seekToProgress(progress: Float) {
@@ -104,7 +115,7 @@ class RouteSimulator(
             return TickResult(
                 bdPoint = endPt,
                 wgsPoint = GeoPoint(endWgs.lat, endWgs.lng),
-                bearing = 0f,
+                bearing = smoothedBearing ?: 0f,
                 speedMps = 0.0,
                 lateralDriftMeters = 0.0,
                 distanceTraveledMeters = totalDistanceTraveled,
@@ -161,9 +172,10 @@ class RouteSimulator(
             }
         }
 
-        // 3. Interpolate base position & heading along polyline
+        // 3. Interpolate base position & smoothly damped heading along polyline
         val (baseLat, baseLng, rawBearing) = interpolateAtDistance(currentDistanceAlongRoute)
-        val bearing = if (forward) rawBearing else (rawBearing + 180f) % 360f
+        val targetBearing = if (forward) rawBearing else (rawBearing + 180f) % 360f
+        val bearing = smoothBearing(targetBearing, dt)
 
         // 4. Compute small smooth random lateral drift around the route
         val appliedDrift: Double
@@ -270,6 +282,21 @@ class RouteSimulator(
         val lng = p1.lng + (p2.lng - p1.lng) * frac
         val bearing = CoordinateConverter.bearingDegrees(p1.lat, p1.lng, p2.lat, p2.lng)
         return Triple(lat, lng, bearing)
+    }
+
+    private fun smoothBearing(targetDeg: Float, dt: Double): Float {
+        val prev = smoothedBearing
+        if (prev == null) {
+            smoothedBearing = targetDeg
+            return targetDeg
+        }
+        // Shortest angular delta in (-180, 180]
+        var delta = ((targetDeg - prev + 540f) % 360f) - 180f
+        if (delta < -180f) delta += 360f
+        val alpha = (dt * 3.5).coerceIn(0.15, 0.75).toFloat()
+        val next = ((prev + delta * alpha) % 360f + 360f) % 360f
+        smoothedBearing = next
+        return next
     }
 
     private fun sampleRange(minVal: Double, maxVal: Double): Double {

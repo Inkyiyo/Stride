@@ -37,7 +37,7 @@ data class SimulationConfig(
     val maxCadenceSpm: Int = 180,
     val linkCadenceToSpeed: Boolean = true,
     // Route playback options
-    val loopMode: LoopMode = LoopMode.ONCE,
+    val loopMode: LoopMode = LoopMode.PING_PONG,
     // GPS metadata
     val altitudeMeters: Double = 35.0,
     val accuracyMeters: Float = 4.5f,
