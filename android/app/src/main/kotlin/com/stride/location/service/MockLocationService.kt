@@ -69,15 +69,15 @@ class MockLocationService : LifecycleService() {
     private lateinit var locationManager: LocationManager
     private var wakeLock: PowerManager.WakeLock? = null
     private var loopJob: Job? = null
-    private var simulator: RouteSimulator? = null
-    private var activeConfig: SimulationConfig = SimulationConfig()
-    private var currentSingleBdPoint: GeoPoint = GeoPoint(39.90923, 116.397428)
-    private var isPaused: Boolean = false
-    private var startedAtMs: Long = 0L
+    @Volatile private var simulator: RouteSimulator? = null
+    @Volatile private var activeConfig: SimulationConfig = SimulationConfig()
+    @Volatile private var currentSingleBdPoint: GeoPoint = GeoPoint(39.90923, 116.397428)
+    @Volatile private var isPaused: Boolean = false
+    @Volatile private var startedAtMs: Long = 0L
     private var singleModeSteps: Long = 0L
     private var singleFractionalSteps: Double = 0.0
     private var currentBearing: Float = 0f
-    private var providersAdded: Boolean = false
+    @Volatile private var providersAdded: Boolean = false
     private val random = Random.Default
 
     override fun onCreate() {
@@ -88,15 +88,26 @@ class MockLocationService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        when (intent?.action) {
+        if (intent == null) {
+            if (loopJob?.isActive != true) {
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
             ACTION_START_SINGLE -> startSingleMode()
             ACTION_START_ROUTE -> startRouteMode()
             ACTION_UPDATE_POINT -> {
                 currentSingleBdPoint = SimulationController.pendingSinglePoint
             }
             ACTION_UPDATE_CONFIG -> {
-                activeConfig = SimulationController.pendingConfig
+                val currentMode = if (simulator != null) SimulationMode.ROUTE else activeConfig.mode
+                activeConfig = SimulationController.pendingConfig.copy(mode = currentMode)
                 simulator?.updateConfig(activeConfig)
+                StrideLogger.info(
+                    "MOCK",
+                    "Updated live config (mode=${activeConfig.mode}, speed=${activeConfig.minSpeedMps}..${activeConfig.maxSpeedMps}, cadence=${activeConfig.cadenceEnabled}, loop=${activeConfig.loopMode})"
+                )
             }
             ACTION_TOGGLE_PAUSE -> {
                 isPaused = !isPaused
@@ -110,7 +121,7 @@ class MockLocationService : LifecycleService() {
             }
             ACTION_STOP -> stopSimulation()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startSingleMode() {
@@ -510,6 +521,7 @@ class MockLocationService : LifecycleService() {
         StrideLogger.info("MOCK", "Stopping simulation")
         loopJob?.cancel()
         loopJob = null
+        simulator = null
         releaseWakeLock()
         teardownTestProviders()
         StrideApplication.instance.prefs.clearHookState()

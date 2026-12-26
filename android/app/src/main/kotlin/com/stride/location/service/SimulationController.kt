@@ -94,7 +94,8 @@ object SimulationController {
     }
 
     fun updateLiveConfig(context: Context, config: SimulationConfig) {
-        pendingConfig = config
+        val currentMode = if (_snapshot.value.isRunning) _snapshot.value.mode else pendingConfig.mode
+        pendingConfig = config.copy(mode = currentMode)
         if (_snapshot.value.isRunning) {
             val intent = Intent(context, MockLocationService::class.java).apply {
                 action = MockLocationService.ACTION_UPDATE_CONFIG

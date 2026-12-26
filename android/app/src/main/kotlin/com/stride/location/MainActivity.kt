@@ -431,6 +431,7 @@ class MainActivity : FlutterActivity() {
                 val lat = call.argument<Double>("lat") ?: 39.90923
                 val lng = call.argument<Double>("lng") ?: 116.397428
                 val cfg = mapToConfig(call.argument<Map<*, *>>("config"))
+                    .copy(mode = SimulationMode.SINGLE_POINT)
                 StrideApplication.instance.prefs.saveConfig(cfg)
                 SimulationController.startSinglePoint(this, GeoPoint(lat, lng), cfg)
                 result.success(true)
@@ -445,6 +446,7 @@ class MainActivity : FlutterActivity() {
                 val name = call.argument<String>("routeName") ?: "自定义路线"
                 val pts = parsePoints(call.argument<List<Map<String, Any>>>("points"))
                 val cfg = mapToConfig(call.argument<Map<*, *>>("config"))
+                    .copy(mode = SimulationMode.ROUTE)
                 StrideApplication.instance.prefs.saveConfig(cfg)
                 SimulationController.startRoute(this, name, pts, cfg)
                 result.success(true)

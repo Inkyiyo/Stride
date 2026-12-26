@@ -10,6 +10,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcel
 import android.os.SystemClock
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
@@ -23,6 +24,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -129,9 +131,13 @@ class StrideXposedHook : IXposedHookLoadPackage {
             hookSelf(lpparam)
             return
         }
+        // Keep system_server untouched to avoid interfering with global system services or Stride's own real GPS fix
+        if (lpparam.packageName == "android") {
+            return
+        }
 
         try {
-            hookLocation()
+            hookLocation(lpparam)
             hookVirtualStepFeatures(lpparam)
             hookStepSensors(lpparam)
         } catch (t: Throwable) {
@@ -311,16 +317,16 @@ class StrideXposedHook : IXposedHookLoadPackage {
                             orig.none { it.type == Sensor.TYPE_STEP_COUNTER }
                         ) {
                             virtualStepCounterSensor?.let { vs ->
-                                if (list == null) list = ArrayList(orig)
-                                list!!.add(vs)
+                                val mutable = list ?: ArrayList(orig).also { list = it }
+                                mutable.add(vs)
                             }
                         }
                         if ((type == Sensor.TYPE_STEP_DETECTOR || type == Sensor.TYPE_ALL) &&
                             orig.none { it.type == Sensor.TYPE_STEP_DETECTOR }
                         ) {
                             virtualStepDetectorSensor?.let { vs ->
-                                if (list == null) list = ArrayList(orig)
-                                list!!.add(vs)
+                                val mutable = list ?: ArrayList(orig).also { list = it }
+                                mutable.add(vs)
                             }
                         }
                         if (list != null) {
@@ -461,7 +467,8 @@ class StrideXposedHook : IXposedHookLoadPackage {
         }
     }
 
-    private fun hookLocation() {
+    private fun hookLocation(lpparam: XC_LoadPackage.LoadPackageParam) {
+        // 1. Always hide mock flags when Stride ROOT mode is active
         try {
             XposedHelpers.findAndHookMethod(
                 Location::class.java,
@@ -486,28 +493,30 @@ class StrideXposedHook : IXposedHookLoadPackage {
             )
         } catch (_: Throwable) {}
 
-        val latGetterHook = object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                if (isMockEnabled()) {
-                    val lat = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_LAT, 0L))
-                    if (lat != 0.0) param.result = lat
-                }
-            }
-        }
-        val lngGetterHook = object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                if (isMockEnabled()) {
-                    val lng = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_LNG, 0L))
-                    if (lng != 0.0) param.result = lng
-                }
-            }
-        }
-
+        // 2. Stamp each freshly received Location ONCE on Binder unparcel (covers LocationManager,
+        //    FusedLocationProvider, AMap/Baidu/Tencent remote SDKs) WITHOUT mutating historical Locations.
         try {
-            XposedHelpers.findAndHookMethod(Location::class.java, "getLatitude", latGetterHook)
-            XposedHelpers.findAndHookMethod(Location::class.java, "getLongitude", lngGetterHook)
-        } catch (_: Throwable) {}
+            val creatorClass = Location.CREATOR::class.java
+            XposedHelpers.findAndHookMethod(
+                creatorClass,
+                "createFromParcel",
+                Parcel::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (!isMockEnabled()) return
+                        val loc = param.result as? Location ?: return
+                        val now = System.currentTimeMillis()
+                        if (loc.time == 0L || abs(now - loc.time) < 30_000L) {
+                            applyPrefsToLocation(loc)
+                        }
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XposedBridge.log("StrideXposedHook Location.CREATOR hook skipped: ${t.message}")
+        }
 
+        // 3. Stamp LocationManager.getLastKnownLocation(...)
         try {
             XposedHelpers.findAndHookMethod(
                 LocationManager::class.java,
@@ -524,6 +533,41 @@ class StrideXposedHook : IXposedHookLoadPackage {
                 }
             )
         } catch (_: Throwable) {}
+
+        // 4. Stamp incoming LocationManager callbacks directly (Android 11-16 transports)
+        val stampArgsHook = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                if (!isMockEnabled()) return
+                for (arg in param.args) {
+                    when (arg) {
+                        is Location -> applyPrefsToLocation(arg)
+                        is List<*> -> arg.forEach { item ->
+                            if (item is Location) applyPrefsToLocation(item)
+                        }
+                    }
+                }
+            }
+        }
+
+        for (transportName in listOf(
+            "android.location.LocationManager\$LocationListenerTransport",
+            "android.location.LocationManager\$ListenerTransport"
+        )) {
+            runCatching {
+                val cls = XposedHelpers.findClass(transportName, lpparam.classLoader)
+                XposedBridge.hookAllMethods(cls, "onLocationChanged", stampArgsHook)
+                XposedBridge.hookAllMethods(cls, "deliverOnLocationChanged", stampArgsHook)
+            }
+        }
+
+        runCatching {
+            val cls = XposedHelpers.findClass(
+                "android.location.LocationManager\$GetCurrentLocationTransport",
+                lpparam.classLoader
+            )
+            XposedBridge.hookAllMethods(cls, "onLocation", stampArgsHook)
+            XposedBridge.hookAllMethods(cls, "deliverResult", stampArgsHook)
+        }
     }
 
     private fun applyPrefsToLocation(loc: Location) {
@@ -537,6 +581,9 @@ class StrideXposedHook : IXposedHookLoadPackage {
             loc.bearing = prefs.getFloat(KEY_BEARING, 0f)
             loc.accuracy = prefs.getFloat(KEY_ACCURACY, 4.5f)
             loc.time = System.currentTimeMillis()
+            loc.elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            runCatching { XposedHelpers.callMethod(loc, "setIsFromMockProvider", false) }
+            runCatching { XposedHelpers.callMethod(loc, "setMock", false) }
         }
     }
 

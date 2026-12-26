@@ -1,7 +1,7 @@
 name: stride
 description: "Stride - FlClash-style Flutter Material 3 mock location & route simulator"
 publish_to: 'none'
-version: 2.4.1+8
+version: 2.4.2+9
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

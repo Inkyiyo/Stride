@@ -16,7 +16,7 @@ import kotlin.random.Random
  */
 class RouteSimulator(
     waypointsBd09: List<GeoPoint>,
-    private var config: SimulationConfig,
+    @Volatile private var config: SimulationConfig,
     private val random: Random = Random.Default
 ) {
 

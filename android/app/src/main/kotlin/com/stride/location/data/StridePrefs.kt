@@ -75,6 +75,7 @@ class StridePrefs(context: Context) {
             .apply()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun publishHookState(
         active: Boolean,
         rootMode: Boolean,
@@ -101,15 +102,16 @@ class StridePrefs(context: Context) {
             .putLong(StrideXposedHook.KEY_TOTAL_STEPS, totalSteps)
             .putInt(StrideXposedHook.KEY_CADENCE_SPM, cadenceSpm)
             .putLong(StrideXposedHook.KEY_UPDATED_AT, System.currentTimeMillis())
-            .apply()
+            .commit()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun clearHookState() {
         hookPrefs.edit()
             .putBoolean(StrideXposedHook.KEY_ACTIVE, false)
             .putBoolean(StrideXposedHook.KEY_CADENCE_ENABLED, false)
             .putLong(StrideXposedHook.KEY_UPDATED_AT, 0L)
-            .apply()
+            .commit()
     }
 
     fun isOnboardingDone(): Boolean = appPrefs.getBoolean("onboarding_done", false)
