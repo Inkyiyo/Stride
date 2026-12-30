@@ -1,12 +1,15 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:prism_ui/prism_ui.dart';
 import 'models/stride_models.dart';
 import 'services/stride_bridge.dart';
-import 'ui/glass_widgets.dart';
 import 'ui/map_page.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/routes_page.dart';
 import 'ui/settings_page.dart';
+import 'ui/stride_glyphs.dart';
+import 'ui/stride_l10n.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,7 +25,9 @@ class StrideApp extends StatefulWidget {
 
 class _StrideAppState extends State<StrideApp> {
   ThemeMode _themeMode = ThemeMode.system;
-  Color _seedColor = const Color(0xFF2563EB);
+  Color _seedColor = const Color(0xFF007AFF);
+  ColorStyle _colorStyle = ColorStyle.vivid;
+  LiquidGlassQuality? _liquidGlass = LiquidGlassQuality.ultra;
   bool? _onboardingDone;
 
   @override
@@ -35,26 +40,45 @@ class _StrideAppState extends State<StrideApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return PrismApp(
       title: 'Stride',
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
+      liquidGlass: _liquidGlass,
       theme: ThemeData(
-        useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
           seedColor: _seedColor,
           brightness: Brightness.light,
+          style: _colorStyle,
         ),
       ),
       darkTheme: ThemeData(
-        useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
           seedColor: _seedColor,
           brightness: Brightness.dark,
+          style: _colorStyle,
         ),
       ),
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
+      localizationsDelegates: const [
+        StrideUiLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      builder: (context, child) {
+        final size = MediaQuery.sizeOf(context);
+        return ViewScope(
+          size: size,
+          isMobile: size.width < 600,
+          child: child!,
+        );
+      },
       home: _onboardingDone == null
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          ? Builder(
+              builder: (ctx) => Surface(
+                color: SurfaceLevel.page.colorOf(ctx.colorScheme),
+                child: const Center(child: ActivityIndicator.page()),
+              ),
+            )
           : (_onboardingDone == false
               ? OnboardingPage(
                   onFinished: () => setState(() => _onboardingDone = true),
@@ -62,8 +86,12 @@ class _StrideAppState extends State<StrideApp> {
               : StrideHomeShell(
                   themeMode: _themeMode,
                   seedColor: _seedColor,
+                  colorStyle: _colorStyle,
+                  liquidGlass: _liquidGlass,
                   onThemeModeChanged: (m) => setState(() => _themeMode = m),
                   onSeedColorChanged: (c) => setState(() => _seedColor = c),
+                  onColorStyleChanged: (s) => setState(() => _colorStyle = s),
+                  onLiquidGlassChanged: (q) => setState(() => _liquidGlass = q),
                 )),
     );
   }
@@ -72,15 +100,23 @@ class _StrideAppState extends State<StrideApp> {
 class StrideHomeShell extends StatefulWidget {
   final ThemeMode themeMode;
   final Color seedColor;
+  final ColorStyle colorStyle;
+  final LiquidGlassQuality? liquidGlass;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final ValueChanged<Color> onSeedColorChanged;
+  final ValueChanged<ColorStyle> onColorStyleChanged;
+  final ValueChanged<LiquidGlassQuality?> onLiquidGlassChanged;
 
   const StrideHomeShell({
     super.key,
     required this.themeMode,
     required this.seedColor,
+    required this.colorStyle,
+    required this.liquidGlass,
     required this.onThemeModeChanged,
     required this.onSeedColorChanged,
+    required this.onColorStyleChanged,
+    required this.onLiquidGlassChanged,
   });
 
   @override
@@ -118,6 +154,12 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
 
   StreamSubscription<Map<dynamic, dynamic>>? _eventSub;
   String _lastShownError = '';
+
+  static const _destinations = [
+    NavigationDockDestination(glyph: StrideGlyphs.map, label: '地图'),
+    NavigationDockDestination(glyph: StrideGlyphs.route, label: '路线库'),
+    NavigationDockDestination(glyph: StrideGlyphs.settings, label: '设置'),
+  ];
 
   @override
   void initState() {
@@ -198,7 +240,8 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
       );
     } else if (type == 'module_download_progress') {
       final id = event['id']?.toString() ?? _moduleProgress.value.id;
-      final fileName = event['fileName']?.toString() ?? _moduleProgress.value.fileName;
+      final fileName =
+          event['fileName']?.toString() ?? _moduleProgress.value.fileName;
       final done = (event['downloadedBytes'] as num?)?.toInt() ?? 0;
       final total = (event['totalBytes'] as num?)?.toInt() ?? 0;
       final pct = (event['percent'] as num?)?.toInt() ?? 0;
@@ -214,21 +257,24 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
   }
 
   void _showMockPermissionDialog(String msg) {
-    showDialog<void>(
+    showFloatingDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('需要模拟位置权限'),
-        content: Text(msg),
+      child: AlertDialog(
+        title: '需要模拟位置权限',
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
             onPressed: () {
-              Navigator.pop(ctx);
+              Navigator.of(context).pop();
               StrideBridge.openDeveloperOptions();
             },
             child: const Text('打开开发者选项'),
           ),
         ],
+        child: Text(msg, style: AppTextStyle.subheadline.of(context)),
       ),
     );
   }
@@ -340,9 +386,7 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
       _activeRouteId = id > 0 ? id : null;
       _savedRoutes = routes;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已保存路线：$name')),
-    );
+    showStrideBanner(context, '已保存路线：$name', level: BannerLevel.success);
   }
 
   Future<void> _onSaveCurrentPlace(String name) async {
@@ -359,12 +403,13 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
       _singleAddress = name;
       _savedPlaces = places;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已收藏地点：$name')),
-    );
+    showStrideBanner(context, '已收藏地点：$name', level: BannerLevel.success);
   }
 
-  Future<void> _onLoadSavedRoute(SavedRouteItem item, {bool autoPlay = false}) async {
+  Future<void> _onLoadSavedRoute(
+    SavedRouteItem item, {
+    bool autoPlay = false,
+  }) async {
     final nextCfg = _config.copyWith(
       minSpeedMps: item.minSpeedMps,
       maxSpeedMps: item.maxSpeedMps,
@@ -423,8 +468,10 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
       final pts = _effectiveRoutePoints;
       if (pts.length < 2) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请先在地图上点选至少 2 个路线途经点')),
+        showStrideBanner(
+          context,
+          '请先在地图上点选至少 2 个路线途经点',
+          level: BannerLevel.warning,
         );
         return;
       }
@@ -454,189 +501,122 @@ class _StrideHomeShellState extends State<StrideHomeShell> {
     if (mounted) setState(() => _batteryWhitelisted = ok);
   }
 
+  void _onDestinationSelected(int index) {
+    setState(() => _tabIndex = index);
+    if (index == 1) {
+      _refreshLibrary();
+    } else if (index == 2) {
+      _refreshRoot();
+      _refreshBattery();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final cs = context.colorScheme;
+    final dockInset = NavigationDock.insetOf(context);
+    final mediaBottom = MediaQuery.paddingOf(context).bottom;
+    final floatingOverSystemBar = (dockInset - mediaBottom).clamp(0.0, 140.0);
 
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(
-        index: _tabIndex,
+    return Surface(
+      color: SurfaceLevel.page.colorOf(cs),
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          MapPage(
-            config: _config,
-            snapshot: _snapshot,
-            rootStatus: _rootStatus,
-            currentMode: _mode,
-            singlePoint: _singlePoint,
-            singleAddress: _singleAddress,
-            singleWgsPoint: _singleWgsPoint,
-            routePoints: _rawRoutePoints,
-            smoothCorners: _smoothCorners,
-            routeName: _routeName,
-            routeDistanceMeters: _routeDistanceMeters,
-            savedRoutes: _savedRoutes,
-            savedPlaces: _savedPlaces,
-            activeRouteId: _activeRouteId,
-            activePlaceId: _activePlaceId,
-            onModeChanged: _onModeChanged,
-            onConfigChanged: _onConfigChanged,
-            onUndoPoint: _onUndoPoint,
-            onClearRoute: _onClearRoute,
-            onToggleSmoothCorners: _onToggleSmoothCorners,
-            onSaveRoute: _onSaveRoute,
-            onSaveCurrentPlace: _onSaveCurrentPlace,
-            onLoadSavedRoute: (r) => _onLoadSavedRoute(r, autoPlay: false),
-            onLoadSavedPlace: _onLoadSavedPlace,
-            onOpenLibrary: () {
-              setState(() => _tabIndex = 1);
-              _refreshLibrary();
-            },
-            onStartStop: _onStartStop,
-            onSelectSearchPoint: _onSelectSearchPoint,
-            onLocateMe: _locateMe,
-          ),
-          RoutesPage(
-            routes: _savedRoutes,
-            places: _savedPlaces,
-            onRefresh: _refreshLibrary,
-            onReplayRoute: (r) => _onLoadSavedRoute(r, autoPlay: true),
-            onSelectPlace: _onLoadSavedPlace,
-            onCreateRouteOnMap: () {
-              setState(() {
-                _tabIndex = 0;
-                _mode = SimMode.route;
-              });
-              _syncOverlays();
-            },
-            onPickPlaceOnMap: () {
-              setState(() {
-                _tabIndex = 0;
-                _mode = SimMode.singlePoint;
-              });
-              _syncOverlays();
-            },
-          ),
-          SettingsPage(
-            config: _config,
-            snapshot: _snapshot,
-            rootStatus: _rootStatus,
-            batteryWhitelisted: _batteryWhitelisted,
-            updateProgress: _updateProgress,
-            moduleProgress: _moduleProgress,
-            themeMode: widget.themeMode,
-            seedColor: widget.seedColor,
-            onConfigChanged: _onConfigChanged,
-            onRefreshRoot: _refreshRoot,
-            onRefreshBattery: _refreshBattery,
-            onThemeModeChanged: widget.onThemeModeChanged,
-            onSeedColorChanged: widget.onSeedColorChanged,
-          ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-          child: GlassSurface(
-            borderRadius: 28,
-            blurSigma: 12,
-            opacity: 0.80,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+          BottomInsetScope(
+            inset: floatingOverSystemBar,
+            child: IndexedStack(
+              index: _tabIndex,
               children: [
-                _GlassNavItem(
-                  icon: Icons.map_outlined,
-                  activeIcon: Icons.map_rounded,
-                  label: '地图',
-                  selected: _tabIndex == 0,
-                  onTap: () => setState(() => _tabIndex = 0),
-                  colorScheme: cs,
-                ),
-                _GlassNavItem(
-                  icon: Icons.route_outlined,
-                  activeIcon: Icons.route_rounded,
-                  label: '路线库',
-                  selected: _tabIndex == 1,
-                  onTap: () {
+                MapPage(
+                  config: _config,
+                  snapshot: _snapshot,
+                  rootStatus: _rootStatus,
+                  currentMode: _mode,
+                  singlePoint: _singlePoint,
+                  singleAddress: _singleAddress,
+                  singleWgsPoint: _singleWgsPoint,
+                  routePoints: _rawRoutePoints,
+                  smoothCorners: _smoothCorners,
+                  routeName: _routeName,
+                  routeDistanceMeters: _routeDistanceMeters,
+                  savedRoutes: _savedRoutes,
+                  savedPlaces: _savedPlaces,
+                  activeRouteId: _activeRouteId,
+                  activePlaceId: _activePlaceId,
+                  onModeChanged: _onModeChanged,
+                  onConfigChanged: _onConfigChanged,
+                  onUndoPoint: _onUndoPoint,
+                  onClearRoute: _onClearRoute,
+                  onToggleSmoothCorners: _onToggleSmoothCorners,
+                  onSaveRoute: _onSaveRoute,
+                  onSaveCurrentPlace: _onSaveCurrentPlace,
+                  onLoadSavedRoute: (r) =>
+                      _onLoadSavedRoute(r, autoPlay: false),
+                  onLoadSavedPlace: _onLoadSavedPlace,
+                  onOpenLibrary: () {
                     setState(() => _tabIndex = 1);
                     _refreshLibrary();
                   },
-                  colorScheme: cs,
+                  onStartStop: _onStartStop,
+                  onSelectSearchPoint: _onSelectSearchPoint,
+                  onLocateMe: _locateMe,
                 ),
-                _GlassNavItem(
-                  icon: Icons.tune_outlined,
-                  activeIcon: Icons.tune_rounded,
-                  label: '设置',
-                  selected: _tabIndex == 2,
-                  onTap: () {
-                    setState(() => _tabIndex = 2);
-                    _refreshRoot();
-                    _refreshBattery();
+                RoutesPage(
+                  routes: _savedRoutes,
+                  places: _savedPlaces,
+                  onRefresh: _refreshLibrary,
+                  onReplayRoute: (r) => _onLoadSavedRoute(r, autoPlay: true),
+                  onSelectPlace: _onLoadSavedPlace,
+                  onCreateRouteOnMap: () {
+                    setState(() {
+                      _tabIndex = 0;
+                      _mode = SimMode.route;
+                    });
+                    _syncOverlays();
                   },
-                  colorScheme: cs,
+                  onPickPlaceOnMap: () {
+                    setState(() {
+                      _tabIndex = 0;
+                      _mode = SimMode.singlePoint;
+                    });
+                    _syncOverlays();
+                  },
+                ),
+                SettingsPage(
+                  config: _config,
+                  snapshot: _snapshot,
+                  rootStatus: _rootStatus,
+                  batteryWhitelisted: _batteryWhitelisted,
+                  updateProgress: _updateProgress,
+                  moduleProgress: _moduleProgress,
+                  themeMode: widget.themeMode,
+                  seedColor: widget.seedColor,
+                  colorStyle: widget.colorStyle,
+                  liquidGlass: widget.liquidGlass,
+                  onConfigChanged: _onConfigChanged,
+                  onRefreshRoot: _refreshRoot,
+                  onRefreshBattery: _refreshBattery,
+                  onThemeModeChanged: widget.onThemeModeChanged,
+                  onSeedColorChanged: widget.onSeedColorChanged,
+                  onColorStyleChanged: widget.onColorStyleChanged,
+                  onLiquidGlassChanged: widget.onLiquidGlassChanged,
                 ),
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GlassNavItem extends StatelessWidget {
-  final IconData icon;
-  final IconData activeIcon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final ColorScheme colorScheme;
-
-  const _GlassNavItem({
-    required this.icon,
-    required this.activeIcon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    required this.colorScheme,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? colorScheme.primary.withValues(alpha: 0.16) : Colors.transparent,
-            borderRadius: BorderRadius.circular(22),
+          // FlClash's authentic floating Liquid Glass NavigationDock
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: NavigationDock(
+              destinations: _destinations,
+              selectedIndex: _tabIndex,
+              onSelected: _onDestinationSelected,
+            ),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                selected ? activeIcon : icon,
-                size: 21,
-                color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                  color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }

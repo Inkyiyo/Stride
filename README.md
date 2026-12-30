@@ -1,6 +1,6 @@
 # Stride
 
-基于 **Flutter (Material 3 毛玻璃风格)** + **百度地图 Android SDK** 开发的 Android 模拟位置、路线仿真与步频模拟工具，支持免 Root（NOROOT）与 ROOT / LSPosed 双模式。
+基于 **Flutter + FlClash [`prism_ui`](https://github.com/chen08209/prism_ui) 液态玻璃组件库** + **百度地图 Android SDK** 开发的 Android 模拟位置、路线仿真与步频模拟工具，支持免 Root（NOROOT）与 ROOT / LSPosed 双模式（当前为 `prism-ui` 分支）。
 
 - **GitHub 主仓库**：https://github.com/Inkyiyo/Stride
 - **GitLab 镜像仓库（国内优选）**：https://gitlab.com/inkyiyo/stride
@@ -32,8 +32,9 @@
 
 | 项目 / 库 | 用途说明 | 开源协议 |
 | --- | --- | --- |
-| [Flutter](https://github.com/flutter/flutter) | 跨平台 Material 3 与毛玻璃 UI 框架 | BSD-3-Clause |
-| [FlClash](https://github.com/chen08209/FlClash) | Material 3 卡片布局、状态概览与底部导航交互风格参考 | GPL-3.0 |
+| [Flutter](https://github.com/flutter/flutter) | 跨平台 UI 渲染引擎 | BSD-3-Clause |
+| [prism_ui](https://github.com/chen08209/prism_ui) | FlClash 同款液态玻璃（Liquid Glass）、弹簧底栏与 iOS 风格组件库 | GPL-3.0 |
+| [FlClash](https://github.com/chen08209/FlClash) | 卡片布局、状态概览与液态玻璃交互范式参考 | GPL-3.0 |
 | [GoGoGo (影梭)](https://github.com/ZCShou/GoGoGo) | Android Mock Location API、BD09↔WGS84 坐标转换、GPX 轨迹与悬浮摇杆思路参考 | GPL-3.0 |
 | [LSPosed](https://github.com/LSPosed/LSPosed) | ROOT 模式下隐藏 Mock 标记、步频传感器主动合成 Hook 接口及模块在线获取 | GPL-3.0 |
 | [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext) | KernelSU / APatch / Magisk 环境下独立 Zygisk 运行时模块在线获取 | Proprietary / Release |
